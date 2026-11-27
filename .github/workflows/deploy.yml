@@ -38,9 +38,6 @@ jobs:
       - name: Run linter
         run: npm run lint
 
-      - name: Build production application
-        run: npm run build
-
   build:
     needs: test
     runs-on: ubuntu-latest
