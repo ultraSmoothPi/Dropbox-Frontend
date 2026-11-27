@@ -1,0 +1,13 @@
+.git
+.github
+.next
+.superpowers
+docs
+node_modules
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Dockerfile
+README.md
