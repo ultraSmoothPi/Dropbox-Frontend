@@ -66,6 +66,8 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://api.captainistz.me
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
