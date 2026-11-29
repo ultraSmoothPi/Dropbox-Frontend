@@ -50,7 +50,22 @@ export default function Page() {
     finally { setLoading(false) }
   }, [])
 
-  useEffect(() => { void loadBoxes() }, [loadBoxes])
+  useEffect(() => {
+    let active = true
+    api<DropBox[]>("/api/v1/dropboxes")
+      .then((result) => {
+        if (!active) return
+        setBoxes(result)
+        setError("")
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(reason instanceof Error ? reason.message : "Could not load drop boxes")
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
   useEffect(() => {
     if (!onboardOpen || !onboarding) return
     const timer = window.setInterval(() => { void loadBoxes() }, 2500)
