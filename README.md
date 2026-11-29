@@ -22,9 +22,9 @@ app/
   register/         # Sign-up page
   profile/          # Authenticated user detail page (session-backed)
   debug/            # Debug console — live MQTT message stream (auth required)
-  parcels/          # Parcel reporting (mock UI)
+  parcels/          # Parcel tracking (API-backed)
   logs/             # Drop-box activity log (mock UI)
-  dropboxes/        # Drop-box management (mock UI)
+  dropboxes/        # Drop-box management and onboarding (API-backed)
 components/
   app-shell.tsx     # Shared sidebar + header + session-backed user footer
   auth-layout.tsx   # Split-screen auth shell (hero image + form)
@@ -54,11 +54,16 @@ The frontend talks to the **Smart Dropbox backend** over HTTP. The API base URL 
 | Update profile | `/api/v1/auth/profile` | PATCH (multipart) | session cookie / bearer |
 | Message history | `/api/v1/debug/messages?limit=…` | GET | session cookie / bearer |
 | Live messages | `/api/v1/debug/messages/stream` | GET (SSE) | session cookie / bearer |
+| Parcels | `/api/v1/parcels` | GET / POST | session cookie / bearer |
+| Update/delete parcel | `/api/v1/parcels/:id` | PATCH / DELETE | session cookie / bearer |
+| Drop boxes | `/api/v1/dropboxes` | GET / POST | session cookie / bearer |
+| Onboard drop box | `/api/v1/dropboxes/:id/onboard` | POST | session cookie / bearer |
 
 - All authenticated requests use `credentials: "include"` so the JWT **session cookie** is sent automatically.
 - `AppShell` loads the session on every page so the sidebar footer shows the signed-in user; clicking the avatar opens `/profile`, where the username and avatar can be updated via `PATCH /api/v1/auth/profile`.
 - The **Debug console** (`/debug`) checks the session on load (redirects to `/login` if unauthenticated), fetches recent messages, then subscribes to the SSE stream for live updates.
-- `/parcels`, `/logs` and `/dropboxes` are currently **mock UI** (static data, no backend calls).
+- `/parcels` lists the signed-in user's tracking numbers with optional description/carrier details. Description and carrier can be edited any time; the tracking number can only change while waiting, and only waiting parcels can be deleted. The final `complete`/`fail` status is set by the drop box gateway.
+- `/dropboxes` creates boxes and starts device onboarding; `/logs` is still mock UI.
 
 ## Quick start
 
