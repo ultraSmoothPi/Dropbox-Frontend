@@ -51,6 +51,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
 
 type Message = { id: string; topic: string; payload: string; time: string; qos?: number }
@@ -191,6 +192,7 @@ export default function Home() {
               <span className={cn("size-1.5 rounded-full", connected ? "bg-primary" : "bg-muted-foreground/50")} />
               {connected ? "Live" : "Connecting"}
             </Badge>
+            <ThemeToggle />
           </div>
         </header>
 
