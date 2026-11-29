@@ -3,11 +3,12 @@
 import Link from "next/link"
 import { useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRightIcon } from "lucide-react"
+import { ImageIcon, LockIcon, MailIcon, UserIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { GoogleIcon } from "@/components/google-icon"
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080"
 
@@ -28,24 +29,68 @@ export function RegisterForm() {
   }
 
   return <div>
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-xl">Create your account</CardTitle>
+    <Card className="shadow-sm [--card-spacing:--spacing(6)]">
+      <CardHeader className="gap-1.5 text-center">
+        <CardTitle className="text-2xl font-semibold tracking-tight">Create your account</CardTitle>
         <CardDescription>Set up your profile to open the device console.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} encType="multipart/form-data">
           <FieldGroup>
-            <Field data-invalid={Boolean(error)}><FieldLabel htmlFor="username">Username</FieldLabel><Input id="username" name="username" autoComplete="username" placeholder="Your name" required maxLength={64} aria-invalid={Boolean(error)} /></Field>
-            <Field data-invalid={Boolean(error)}><FieldLabel htmlFor="email">Email</FieldLabel><Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required aria-invalid={Boolean(error)} /></Field>
-            <Field data-invalid={Boolean(error)}><FieldLabel htmlFor="password">Password</FieldLabel><Input id="password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required aria-invalid={Boolean(error)} /><FieldDescription>Use at least 8 characters.</FieldDescription></Field>
-            <Field data-invalid={Boolean(error)}><FieldLabel htmlFor="avatar">Profile image</FieldLabel><Input id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/gif" required aria-invalid={Boolean(error)} /><FieldDescription>JPEG, PNG, or GIF up to 5 MB.</FieldDescription></Field>
+            <Field data-invalid={Boolean(error)}>
+              <FieldLabel htmlFor="username">Username</FieldLabel>
+              <InputGroup className="h-10">
+                <InputGroupAddon><UserIcon /></InputGroupAddon>
+                <InputGroupInput id="username" name="username" autoComplete="username" placeholder="Your name" required maxLength={64} aria-invalid={Boolean(error)} />
+              </InputGroup>
+            </Field>
+
+            <Field data-invalid={Boolean(error)}>
+              <FieldLabel htmlFor="email">Email address</FieldLabel>
+              <InputGroup className="h-10">
+                <InputGroupAddon><MailIcon /></InputGroupAddon>
+                <InputGroupInput id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required aria-invalid={Boolean(error)} />
+              </InputGroup>
+            </Field>
+
+            <Field data-invalid={Boolean(error)}>
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <InputGroup className="h-10">
+                <InputGroupAddon><LockIcon /></InputGroupAddon>
+                <InputGroupInput id="password" name="password" type="password" autoComplete="new-password" placeholder="At least 8 characters" minLength={8} maxLength={72} required aria-invalid={Boolean(error)} />
+              </InputGroup>
+              <FieldDescription>Use at least 8 characters.</FieldDescription>
+            </Field>
+
+            <Field data-invalid={Boolean(error)}>
+              <FieldLabel htmlFor="avatar">Profile image</FieldLabel>
+              <InputGroup className="h-10">
+                <InputGroupAddon><ImageIcon /></InputGroupAddon>
+                <InputGroupInput id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/gif" required aria-invalid={Boolean(error)} />
+              </InputGroup>
+              <FieldDescription>JPEG, PNG, or GIF up to 5 MB.</FieldDescription>
+            </Field>
+
             {error && <Field><FieldError>{error}</FieldError></Field>}
-            <Field><Button type="submit" disabled={pending} className="w-full">{pending ? "Creating account…" : "Create account"}{!pending && <ArrowRightIcon data-icon="inline-end" />}</Button></Field>
+
+            <Field>
+              <Button type="submit" disabled={pending} className="h-10 w-full">{pending ? "Creating account…" : "Create account"}</Button>
+            </Field>
           </FieldGroup>
         </form>
+
+        <div className="my-6 flex items-center gap-3">
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-xs text-muted-foreground">or</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <Button type="button" variant="outline" disabled className="h-10 w-full" title="Google sign-up is coming soon">
+          <GoogleIcon className="size-4" />
+          Continue with Google
+        </Button>
       </CardContent>
     </Card>
-    <p className="mt-6 text-center text-sm text-muted-foreground">Already have an account? <Link href="/login" className="font-medium text-foreground underline-offset-4 hover:underline">Sign in</Link></p>
+    <p className="mt-6 text-center text-sm text-muted-foreground">Already have an account? <Link href="/login" className="font-medium text-primary-strong underline-offset-4 hover:underline">Sign in</Link></p>
   </div>
 }
