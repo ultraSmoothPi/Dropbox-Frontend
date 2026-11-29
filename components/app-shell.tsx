@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 import {
   ActivityIcon,
   BoxIcon,
@@ -29,6 +30,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { fetchSession, type SessionUser } from "@/lib/session"
 
 const navItems = [
   { href: "/", label: "Dashboard", icon: LayoutDashboardIcon },
@@ -48,7 +50,25 @@ type AppShellProps = {
 export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
   const pathname = usePathname()
   const router = useRouter()
-  const name = user?.name || "Workspace member"
+  const [session, setSession] = useState<SessionUser | null>(null)
+  const hasUser = Boolean(user)
+
+  useEffect(() => {
+    if (hasUser) return
+    let active = true
+    fetchSession().then((result) => {
+      if (!active) return
+      if (!result) {
+        router.replace("/login")
+        return
+      }
+      setSession(result)
+    })
+    return () => { active = false }
+  }, [hasUser, router])
+
+  const name = user?.name || session?.username || session?.email || "Workspace member"
+  const avatarUrl = user?.avatarUrl ?? session?.avatarUrl ?? undefined
 
   return (
     <SidebarProvider>
@@ -67,7 +87,7 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
           <SidebarGroup>
             <SidebarGroupLabel>Workspace</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
+              <SidebarMenu className="gap-1.5">
                 {navItems.map((item) => {
                   const active = pathname === item.href
                   const Icon = item.icon
@@ -90,15 +110,22 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
         </SidebarContent>
         <SidebarFooter>
           <Separator />
-          <div className="flex items-center gap-2 p-2">
-            <Avatar size="sm">
-              <AvatarImage src={user?.avatarUrl} />
-              <AvatarFallback>{name.slice(0, 1).toUpperCase()}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-              <p className="truncate text-xs font-medium">{name}</p>
-              <p className="text-xs text-muted-foreground">Workspace member</p>
-            </div>
+          <div className="flex items-center gap-1 p-2">
+            <Link
+              href="/profile"
+              aria-label="View profile"
+              title="View profile"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+            >
+              <Avatar size="sm">
+                <AvatarImage src={avatarUrl} alt={name} />
+                <AvatarFallback>{name.slice(0, 1).toUpperCase()}</AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+                <p className="truncate text-xs font-medium">{name}</p>
+                <p className="truncate text-xs text-muted-foreground">Workspace member</p>
+              </div>
+            </Link>
             <Button
               variant="ghost"
               size="icon-sm"

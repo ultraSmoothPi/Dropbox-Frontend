@@ -66,7 +66,7 @@ export function RegisterForm() {
               <FieldLabel htmlFor="avatar">Profile image</FieldLabel>
               <InputGroup className="h-10">
                 <InputGroupAddon><ImageIcon /></InputGroupAddon>
-                <InputGroupInput id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/gif" aria-invalid={Boolean(error)} />
+                <InputGroupInput id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/gif" required aria-invalid={Boolean(error)} />
               </InputGroup>
               <FieldDescription>JPEG, PNG, or GIF up to 5 MB.</FieldDescription>
             </Field>

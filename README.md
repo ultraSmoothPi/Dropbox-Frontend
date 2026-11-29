@@ -20,12 +20,13 @@ app/
   page.tsx          # Dashboard (placeholder)
   login/            # Sign-in page (split-screen auth layout)
   register/         # Sign-up page
+  profile/          # Authenticated user detail page (session-backed)
   debug/            # Debug console — live MQTT message stream (auth required)
   parcels/          # Parcel reporting (mock UI)
   logs/             # Drop-box activity log (mock UI)
   dropboxes/        # Drop-box management (mock UI)
 components/
-  app-shell.tsx     # Shared sidebar + header + user footer
+  app-shell.tsx     # Shared sidebar + header + session-backed user footer
   auth-layout.tsx   # Split-screen auth shell (hero image + form)
   login-form.tsx    # Sign-in form (client)
   register-form.tsx # Sign-up form (client)
@@ -50,10 +51,12 @@ The frontend talks to the **Smart Dropbox backend** over HTTP. The API base URL 
 | Login | `/api/v1/auth/login` | POST (JSON) | — (sets JWT cookie) |
 | Logout | `/api/v1/auth/logout` | POST | session cookie |
 | Session | `/api/v1/auth/session` | GET | session cookie / bearer |
+| Update profile | `/api/v1/auth/profile` | PATCH (multipart) | session cookie / bearer |
 | Message history | `/api/v1/debug/messages?limit=…` | GET | session cookie / bearer |
 | Live messages | `/api/v1/debug/messages/stream` | GET (SSE) | session cookie / bearer |
 
 - All authenticated requests use `credentials: "include"` so the JWT **session cookie** is sent automatically.
+- `AppShell` loads the session on every page so the sidebar footer shows the signed-in user; clicking the avatar opens `/profile`, where the username and avatar can be updated via `PATCH /api/v1/auth/profile`.
 - The **Debug console** (`/debug`) checks the session on load (redirects to `/login` if unauthenticated), fetches recent messages, then subscribes to the SSE stream for live updates.
 - `/parcels`, `/logs` and `/dropboxes` are currently **mock UI** (static data, no backend calls).
 
