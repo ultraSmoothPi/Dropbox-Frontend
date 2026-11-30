@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { ImageIcon, UploadIcon, UserIcon, XIcon } from "lucide-react"
+import { ImageIcon, Link2Icon, MessageCircleIcon, UploadIcon, UserIcon, XIcon } from "lucide-react"
+import { QRCodeSVG } from "qrcode.react"
 import { AppShell } from "@/components/app-shell"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -11,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { fetchSession, updateProfile, type SessionUser } from "@/lib/session"
+import { fetchLineLinkStatus, startLineLink, unlinkLineAccount, type LineLinkStart, type LineLinkStatus } from "@/lib/line"
 
 export default function Page() {
   const router = useRouter()
@@ -24,6 +26,10 @@ export default function Page() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [saved, setSaved] = useState(false)
+  const [lineStatus, setLineStatus] = useState<LineLinkStatus | null>(null)
+  const [lineLink, setLineLink] = useState<LineLinkStart | null>(null)
+  const [lineBusy, setLineBusy] = useState(false)
+  const [lineError, setLineError] = useState("")
 
   useEffect(() => {
     let active = true
@@ -35,9 +41,23 @@ export default function Page() {
       }
       setSession(result)
       setUsername(result.username ?? "")
+      void fetchLineLinkStatus().then(setLineStatus).catch((cause: unknown) => {
+        setLineError(cause instanceof Error ? cause.message : "Unable to check LINE account status.")
+      })
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [router])
+
+  useEffect(() => {
+    if (!lineLink || lineStatus?.linked) return
+    const timer = window.setInterval(() => {
+      void fetchLineLinkStatus().then((status) => {
+        setLineStatus(status)
+        if (status.linked) setLineLink(null)
+      }).catch(() => {})
+    }, 2500)
+    return () => window.clearInterval(timer)
+  }, [lineLink, lineStatus?.linked])
 
   useEffect(() => () => {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
@@ -79,6 +99,34 @@ export default function Page() {
       setError(cause instanceof Error ? cause.message : "Unable to update your profile right now.")
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleStartLineLink() {
+    setLineBusy(true)
+    setLineError("")
+    try {
+      const link = await startLineLink()
+      setLineLink(link)
+    } catch (cause) {
+      setLineError(cause instanceof Error ? cause.message : "Unable to start LINE account linking.")
+    } finally {
+      setLineBusy(false)
+    }
+  }
+
+  async function handleUnlinkLine() {
+    if (!window.confirm("Unlink your LINE account from Smart Dropbox?")) return
+    setLineBusy(true)
+    setLineError("")
+    try {
+      await unlinkLineAccount()
+      setLineStatus({ linked: false })
+      setLineLink(null)
+    } catch (cause) {
+      setLineError(cause instanceof Error ? cause.message : "Unable to unlink your LINE account.")
+    } finally {
+      setLineBusy(false)
     }
   }
 
@@ -201,6 +249,49 @@ export default function Page() {
             ) : (
               <p className="text-center text-xs text-muted-foreground">JPEG, PNG, or GIF up to 5 MB.</p>
             )}
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><MessageCircleIcon /> LINE notifications</CardTitle>
+            <CardDescription>Connect LINE to receive account messages and Smart Dropbox alerts.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {lineStatus?.linked ? (
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <p className="text-sm text-muted-foreground">Your LINE account is connected.</p>
+                <Button type="button" variant="outline" disabled={lineBusy} onClick={() => void handleUnlinkLine()}>
+                  <Link2Icon data-icon="inline-start" /> Unlink LINE
+                </Button>
+              </div>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">Start once to create a QR code and link code. Scan it with LINE, add the official account, then send the prefilled message to finish linking.</p>
+                {!lineLink ? (
+                  <Button type="button" className="w-fit" disabled={lineBusy} onClick={() => void handleStartLineLink()}>
+                    <MessageCircleIcon data-icon="inline-start" /> {lineBusy ? "Preparing LINE link…" : "Add friend and link LINE"}
+                  </Button>
+                ) : (
+                  <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+                    <div className="rounded-lg border bg-white p-3">
+                      <QRCodeSVG value={lineLink.friendUrl} size={192} level="M" aria-label="LINE add friend and account link QR code" />
+                    </div>
+                    <div className="flex flex-col items-start gap-3">
+                      <p className="max-w-lg text-sm">Scan this code with your phone. LINE opens the official account chat with a one-time link message ready to send. After you send it, tap the account-link message LINE sends back.</p>
+                      <Button nativeButton={false} render={<a href={lineLink.friendUrl} target="_blank" rel="noreferrer" />} variant="outline">
+                        Open LINE
+                      </Button>
+                      <Button type="button" variant="ghost" disabled={lineBusy} onClick={() => void handleStartLineLink()}>
+                        Generate a fresh code
+                      </Button>
+                      <p className="text-xs text-muted-foreground">Link code expires at {new Date(lineLink.expiresAt).toLocaleTimeString()}.</p>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+            {lineError && <p role="alert" className="text-sm text-destructive">{lineError}</p>}
           </CardContent>
         </Card>
       </div>
