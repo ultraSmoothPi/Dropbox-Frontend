@@ -143,6 +143,16 @@ function isStatusMessage(message: Message) {
   return parts.length === 3 && parts[0] === "dropbox" && parts[2] === "status"
 }
 
+function isHeartbeat(message: Message) {
+  const parts = message.topic.split("/")
+  return parts.length === 3 && parts[0] === "dropbox" && parts[2] === "heartbeat"
+}
+
+function isLogAck(message: Message) {
+  const parts = message.topic.split("/")
+  return parts.length === 4 && parts[0] === "dropbox" && parts[2] === "logs" && parts[3] === "ack"
+}
+
 export default function Page() {
   const [parcels, setParcels] = useState<Parcel[]>([])
   const [boxes, setBoxes] = useState<DropBox[]>([])
@@ -198,18 +208,32 @@ export default function Page() {
     return () => { active = false; window.clearTimeout(start); window.clearInterval(timer); window.clearInterval(tick) }
   }, [load])
 
-  // Recent device messages plus the live stream. Status messages update the box list in place.
+  // Recent log/status messages plus the live stream. Heartbeats refresh last
+  // seen without flooding the small dashboard feed, and acks are backend-only.
   useEffect(() => {
     let active = true
-    api<Message[]>("/api/v1/debug/messages?limit=50")
-      .then((result) => { if (active && Array.isArray(result)) setMessages((current) => mergeMessages(current, result)) })
-      .catch(() => undefined)
+    Promise.allSettled([
+      api<Message[]>("/api/v1/debug/messages?channel=logs&limit=50"),
+      api<Message[]>("/api/v1/debug/messages?channel=status&limit=50"),
+    ]).then((results) => {
+      if (!active) return
+      const incoming = results
+        .flatMap((result) => result.status === "fulfilled" && Array.isArray(result.value) ? result.value : [])
+        .filter((message) => !isHeartbeat(message) && !isLogAck(message))
+      setMessages((current) => mergeMessages(current, incoming))
+    })
     const events = new EventSource(`${API_URL}/api/v1/debug/messages/stream`, { withCredentials: true })
     events.onopen = () => setConnected(true)
     events.onerror = () => setConnected(false)
     events.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data) as Message
+        if (isHeartbeat(message)) {
+          const [, boxId] = message.topic.split("/")
+          setBoxes((current) => current.map((box) => box.id === boxId ? { ...box, lastSeenAt: message.time } : box))
+          return
+        }
+        if (isLogAck(message)) return
         setMessages((current) => mergeMessages(current, [message]))
         if (isStatusMessage(message)) {
           const [, boxId] = message.topic.split("/")

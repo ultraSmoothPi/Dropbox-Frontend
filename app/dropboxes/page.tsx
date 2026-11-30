@@ -59,19 +59,26 @@ export default function Page() {
 
   useEffect(() => {
     let active = true
-    api<DropBox[]>("/api/v1/dropboxes")
-      .then((result) => {
-        if (!active) return
-        setBoxes(result)
-        setError("")
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : "Could not load drop boxes")
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
+    const refresh = () => {
+      if (!active || document.visibilityState !== "visible") return
+      api<DropBox[]>("/api/v1/dropboxes")
+        .then((result) => {
+          if (!active) return
+          setBoxes(result)
+          setError("")
+        })
+        .catch((reason: unknown) => {
+          if (active) setError(reason instanceof Error ? reason.message : "Could not load drop boxes")
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    }
+    refresh()
+    // Heartbeats refresh last_seen_at; poll while the page is visible so the
+    // "Last seen" value stays current without a reload.
+    const timer = window.setInterval(refresh, 30_000)
+    return () => { active = false; window.clearInterval(timer) }
   }, [])
   useEffect(() => {
     if (!onboardOpen || !onboarding) return

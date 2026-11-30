@@ -26,14 +26,56 @@ import {
 import { cn } from "@/lib/utils"
 
 type Message = { id: string; topic: string; payload: string; time: string; qos?: number }
+type Channel = "logs" | "status" | "heartbeat" | "ack" | "other"
+type ChannelStore = Record<Channel, Message[]>
+
+const CHANNELS: { id: Channel; label: string; description: string }[] = [
+  { id: "logs", label: "Logs", description: "Device events (device → backend)" },
+  { id: "status", label: "Status", description: "Online/offline presence (device → backend)" },
+  { id: "heartbeat", label: "Heartbeat", description: "Liveness pings (device → backend)" },
+  { id: "ack", label: "Ack", description: "Stored-log acknowledgement (backend → device)" },
+  { id: "other", label: "Other", description: "Unclassified MQTT topics" },
+]
+const HISTORY_LIMIT = 200
+const BUFFER_LIMIT = 500
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080"
+
+function emptyStore(): ChannelStore {
+  return { logs: [], status: [], heartbeat: [], ack: [], other: [] }
+}
+
+function channelOf(topic: string): Channel {
+  const parts = topic.split("/")
+  if (parts[0] !== "dropbox") return "other"
+  if (parts[2] === "logs" && parts[3] === "ack") return "ack"
+  if (parts[2] === "logs" || parts[2] === "status" || parts[2] === "heartbeat") return parts[2]
+  return "other"
+}
+
+function mergeMessages(current: Message[], incoming: Message[]) {
+  const byId = new Map(current.map((message) => [message.id, message]))
+  for (const message of incoming) byId.set(message.id, message)
+  return [...byId.values()].sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, BUFFER_LIMIT)
+}
+
+function addToStore(current: ChannelStore, incoming: Message[]): ChannelStore {
+  if (incoming.length === 0) return current
+  const grouped = emptyStore()
+  for (const message of incoming) grouped[channelOf(message.topic)].push(message)
+  const next = { ...current }
+  for (const channel of Object.keys(grouped) as Channel[]) {
+    if (grouped[channel].length > 0) next[channel] = mergeMessages(current[channel], grouped[channel])
+  }
+  return next
+}
 
 export default function DebugPage() {
   const router = useRouter()
   const [username, setUsername] = useState("")
   const [avatarUrl, setAvatarUrl] = useState("")
-  const [messages, setMessages] = useState<Message[]>([])
+  const [store, setStore] = useState<ChannelStore>(emptyStore)
+  const [channel, setChannel] = useState<"all" | Channel>("all")
   const [query, setQuery] = useState("")
   const [topic, setTopic] = useState("")
   const [connected, setConnected] = useState(false)
@@ -61,26 +103,53 @@ export default function DebugPage() {
 
   useEffect(() => {
     if (!authenticated) return
-    fetch(`${apiUrl}/api/v1/debug/messages?limit=500`, { credentials: "include" })
-      .then(async (response) => response.ok ? response.json() : null)
-      .then((result) => { if (Array.isArray(result?.data)) setMessages((current) => [...new Map([...current, ...result.data].map((message: Message) => [message.id, message])).values()].sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 500)) })
-      .catch(() => undefined)
+    let active = true
+    const historyChannels: Channel[] = ["logs", "status", "heartbeat", "ack"]
+    Promise.allSettled(historyChannels.map((name) =>
+      fetch(`${apiUrl}/api/v1/debug/messages?channel=${name}&limit=${HISTORY_LIMIT}`, { credentials: "include" })
+        .then(async (response) => response.ok ? response.json() : null)
+        .then((result) => Array.isArray(result?.data) ? result.data as Message[] : []),
+    )).then((results) => {
+      if (!active) return
+      const incoming = results.flatMap((result) => result.status === "fulfilled" ? result.value : [])
+      setStore((current) => addToStore(current, incoming))
+    })
     const events = new EventSource(`${apiUrl}/api/v1/debug/messages/stream`, { withCredentials: true })
     events.onopen = () => setConnected(true)
     events.onerror = () => setConnected(false)
     events.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data) as Message
-        setMessages((current) => [message, ...current].slice(0, 500))
+        setStore((current) => addToStore(current, [message]))
       } catch { /* Ignore malformed packets and keep the stream open. */ }
     }
-    return () => events.close()
+    return () => { active = false; events.close() }
   }, [authenticated])
 
-  const visibleMessages = useMemo(() => messages.filter((message) =>
+  const counts = useMemo(() => {
+    const result = {} as Record<Channel, number>
+    for (const item of CHANNELS) result[item.id] = store[item.id].length
+    return result
+  }, [store])
+  const total = useMemo(() => CHANNELS.reduce((sum, item) => sum + store[item.id].length, 0), [store])
+  const activeTopics = useMemo(
+    () => new Set(CHANNELS.flatMap((item) => store[item.id].map((message) => message.topic))).size,
+    [store],
+  )
+  const allMessages = useMemo(
+    () => mergeMessages([], CHANNELS.flatMap((item) => store[item.id])),
+    [store],
+  )
+  const source = channel === "all" ? allMessages : store[channel]
+  const visibleMessages = useMemo(() => source.filter((message) =>
     `${message.topic} ${message.payload}`.toLowerCase().includes(query.toLowerCase()) &&
     (!topic || message.topic.toLowerCase().includes(topic.toLowerCase())),
-  ), [messages, query, topic])
+  ), [source, query, topic])
+
+  function clearMessages() {
+    setStore(emptyStore())
+    setChannel("all")
+  }
 
   function exportMessages() {
     const file = new Blob([JSON.stringify(visibleMessages, null, 2)], { type: "application/json" })
@@ -96,12 +165,14 @@ export default function DebugPage() {
     return <div className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">Loading workspace…</div>
   }
 
+  const activeLabel = channel === "all" ? "All messages" : CHANNELS.find((item) => item.id === channel)?.label ?? "Messages"
+
   return (
     <AppShell title="Debug" user={{ name: username, avatarUrl }}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Debug console</h1>
-          <p className="text-sm text-muted-foreground">Inspect messages received from your MQTT devices.</p>
+          <p className="text-sm text-muted-foreground">Inspect live MQTT traffic between your devices and the backend.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={connected ? "secondary" : "outline"} className="gap-1.5">
@@ -116,11 +187,11 @@ export default function DebugPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
-          <CardHeader className="pb-2"><CardDescription>Messages captured</CardDescription><CardTitle className="text-2xl">{messages.length}</CardTitle></CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Current session</CardContent>
+          <CardHeader className="pb-2"><CardDescription>Messages captured</CardDescription><CardTitle className="text-2xl">{total}</CardTitle></CardHeader>
+          <CardContent className="text-xs text-muted-foreground">History and current session</CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2"><CardDescription>Active topics</CardDescription><CardTitle className="text-2xl">{new Set(messages.map((message) => message.topic)).size}</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardDescription>Active topics</CardDescription><CardTitle className="text-2xl">{activeTopics}</CardTitle></CardHeader>
           <CardContent className="text-xs text-muted-foreground">Unique MQTT topics</CardContent>
         </Card>
         <Card>
@@ -131,13 +202,27 @@ export default function DebugPage() {
 
       <Card className="min-w-0">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
-          <div><CardTitle>Message stream</CardTitle><CardDescription>Live device events, newest first.</CardDescription></div>
-          <Button variant="ghost" size="sm" onClick={() => setMessages([])} disabled={messages.length === 0}><Trash2Icon data-icon="inline-start" /> Clear</Button>
+          <div><CardTitle>Message stream</CardTitle><CardDescription>{activeLabel}, newest first.</CardDescription></div>
+          <Button variant="ghost" size="sm" onClick={clearMessages} disabled={total === 0}><Trash2Icon data-icon="inline-start" /> Clear</Button>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant={channel === "all" ? "default" : "outline"} size="sm" onClick={() => setChannel("all")}>
+              All <span className={cn("ml-1 text-xs", channel === "all" ? "text-primary-foreground/75" : "text-muted-foreground")}>{total}</span>
+            </Button>
+            {CHANNELS.map((item) => {
+              if (item.id === "other" && counts.other === 0) return null
+              const selected = channel === item.id
+              return (
+                <Button key={item.id} variant={selected ? "default" : "outline"} size="sm" title={item.description} onClick={() => setChannel(item.id)}>
+                  {item.label} <span className={cn("ml-1 text-xs", selected ? "text-primary-foreground/75" : "text-muted-foreground")}>{counts[item.id]}</span>
+                </Button>
+              )
+            })}
+          </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <div className="relative"><SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" placeholder="Search messages" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-            <Input placeholder="Filter by topic" value={topic} onChange={(event) => setTopic(event.target.value)} />
+            <div className="relative"><SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" placeholder="Search topic or payload" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+            <Input placeholder="Filter by box or full topic" value={topic} onChange={(event) => setTopic(event.target.value)} />
           </div>
           {visibleMessages.length > 0 ? (
             <Table>
@@ -145,7 +230,7 @@ export default function DebugPage() {
               <TableBody>{visibleMessages.map((message) => (
                 <TableRow key={message.id}>
                   <TableCell className="font-mono text-xs text-muted-foreground">{new Date(message.time).toLocaleTimeString()}</TableCell>
-                  <TableCell><Badge variant="secondary" className="max-w-56 truncate font-mono">{message.topic}</Badge></TableCell>
+                  <TableCell><div className="flex items-center gap-2"><Badge variant="secondary" className="max-w-56 truncate font-mono">{message.topic}</Badge>{channelOf(message.topic) === "ack" && <Badge variant="outline">out</Badge>}</div></TableCell>
                   <TableCell className="max-w-xl truncate font-mono text-xs">{message.payload}</TableCell>
                   <TableCell><Badge variant="outline">{message.qos ?? 0}</Badge></TableCell>
                   <TableCell><Button variant="ghost" size="icon-sm" aria-label="Copy payload" onClick={() => navigator.clipboard.writeText(message.payload)}><CopyIcon /></Button></TableCell>
@@ -156,8 +241,8 @@ export default function DebugPage() {
             <Empty className="min-h-64 border">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><BugIcon /></EmptyMedia>
-                <EmptyTitle>{messages.length ? "No matching messages" : "Waiting for MQTT messages"}</EmptyTitle>
-                <EmptyDescription>{messages.length ? "Try another search or topic filter." : "Incoming device messages will appear here."}</EmptyDescription>
+                <EmptyTitle>{total > 0 ? "No matching messages" : "Waiting for MQTT messages"}</EmptyTitle>
+                <EmptyDescription>{total > 0 ? "Try another tab, search, or topic filter." : "Device telemetry, logs, and acknowledgements will appear here."}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
