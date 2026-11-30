@@ -267,7 +267,7 @@ export default function Page() {
               </div>
             ) : (
               <>
-                <p className="text-sm text-muted-foreground">Start once to create a QR code and link code. Scan it with LINE, add the official account, then send the prefilled message to finish linking.</p>
+                <p className="text-sm text-muted-foreground">Scan the QR code or open the link in LINE. LIFF will ask you to add the official account and securely connect it to your Smart Dropbox profile.</p>
                 {!lineLink ? (
                   <Button type="button" className="w-fit" disabled={lineBusy} onClick={() => void handleStartLineLink()}>
                     <MessageCircleIcon data-icon="inline-start" /> {lineBusy ? "Preparing LINE link…" : "Add friend and link LINE"}
@@ -275,11 +275,11 @@ export default function Page() {
                 ) : (
                   <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
                     <div className="rounded-lg border bg-white p-3">
-                      <QRCodeSVG value={lineLink.friendUrl} size={192} level="M" aria-label="LINE add friend and account link QR code" />
+                      <QRCodeSVG value={lineLink.liffUrl} size={192} level="M" aria-label="LINE LIFF account link QR code" />
                     </div>
                     <div className="flex flex-col items-start gap-3">
-                      <p className="max-w-lg text-sm">Scan this code with your phone. LINE opens the official account chat with a one-time link message ready to send. After you send it, tap the account-link message LINE sends back.</p>
-                      <Button nativeButton={false} render={<a href={lineLink.friendUrl} target="_blank" rel="noreferrer" />} variant="outline">
+                      <p className="max-w-lg text-sm">Scan this code with your phone. LIFF opens inside LINE, prompts you to add the official account, and links the LINE account you authenticated with.</p>
+                      <Button nativeButton={false} render={<a href={lineLink.liffUrl} target="_blank" rel="noreferrer" />} variant="outline">
                         Open LINE
                       </Button>
                       <Button type="button" variant="ghost" disabled={lineBusy} onClick={() => void handleStartLineLink()}>

@@ -1,7 +1,7 @@
 import { apiUrl } from "@/lib/session"
 
 export type LineLinkStatus = { linked: boolean }
-export type LineLinkStart = { friendUrl: string; expiresAt: string }
+export type LineLinkStart = { liffUrl: string; expiresAt: string }
 
 type ApiResponse<T> = { data?: T | null; message?: string }
 
@@ -20,6 +20,24 @@ export async function fetchLineLinkStatus(): Promise<LineLinkStatus> {
 export async function startLineLink(): Promise<LineLinkStart> {
   const response = await fetch(`${apiUrl}/api/v1/line/link`, { method: "POST", credentials: "include" })
   return readResponse(response, "Unable to start LINE account linking.")
+}
+
+export async function fetchLIFFID(): Promise<string> {
+  const response = await fetch(`${apiUrl}/api/v1/line/config`, { cache: "no-store" })
+  const config = await readResponse<{ liffId: string }>(response, "Unable to load LINE LIFF configuration.")
+  return config.liffId
+}
+
+export async function completeLineLink(code: string, idToken: string): Promise<void> {
+  const response = await fetch(`${apiUrl}/api/v1/line/link/complete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, idToken }),
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as ApiResponse<unknown> | null
+    throw new Error(body?.message ?? "Unable to link your LINE account.")
+  }
 }
 
 export async function unlinkLineAccount(): Promise<void> {
