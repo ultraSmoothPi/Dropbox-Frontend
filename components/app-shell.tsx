@@ -2,17 +2,28 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   ActivityIcon,
   BoxIcon,
   LayoutDashboardIcon,
   LogOutIcon,
   PackageIcon,
+  SearchIcon,
   ScrollTextIcon,
+  UserRoundIcon,
 } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from "@/components/ui/command"
 import { Separator } from "@/components/ui/separator"
 import {
   Sidebar,
@@ -30,7 +41,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { ThemeToggle } from "@/components/theme-toggle"
-import { fetchSession, type SessionUser } from "@/lib/session"
+import { apiUrl, fetchSession, type SessionUser } from "@/lib/session"
 
 const navItems = [
   { href: "/", label: "Dashboard", icon: LayoutDashboardIcon },
@@ -51,7 +62,17 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
   const pathname = usePathname()
   const router = useRouter()
   const [session, setSession] = useState<SessionUser | null>(null)
+  const [commandOpen, setCommandOpen] = useState(false)
   const hasUser = Boolean(user)
+
+  const signOut = useCallback(async () => {
+    if (onSignOut) {
+      await onSignOut()
+      return
+    }
+    await fetch(`${apiUrl}/api/v1/auth/logout`, { method: "POST", credentials: "include" }).catch(() => undefined)
+    router.replace("/login")
+  }, [onSignOut, router])
 
   useEffect(() => {
     if (hasUser) return
@@ -67,6 +88,17 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
     return () => { active = false }
   }, [hasUser, router])
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault()
+        setCommandOpen((open) => !open)
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+
   const name = user?.name || session?.username || session?.email || "Workspace member"
   const avatarUrl = user?.avatarUrl ?? session?.avatarUrl ?? undefined
 
@@ -74,8 +106,8 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
     <SidebarProvider>
       <Sidebar collapsible="icon">
         <SidebarHeader>
-          <Link href="/" className="flex items-center gap-2 px-2 py-1.5">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Link href="/" className="flex items-center gap-2 px-2 py-1.5 group-data-[collapsible=icon]:w-full group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0">
+            <span className="flex size-8 flex-none items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <PackageIcon className="size-4" />
             </span>
             <span className="font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
@@ -145,11 +177,47 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
           <Separator orientation="vertical" className="h-4" />
           <p className="text-sm font-medium">{title}</p>
           <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setCommandOpen(true)} className="text-muted-foreground">
+              <SearchIcon data-icon="inline-start" /> Search <CommandShortcut className="ml-2">⌘K</CommandShortcut>
+            </Button>
             <ThemeToggle />
           </div>
         </header>
         <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-8">{children}</main>
       </SidebarInset>
+
+      <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
+        <CommandInput placeholder="Search workspace…" />
+        <CommandList>
+          <CommandEmpty>No results found.</CommandEmpty>
+          <CommandGroup heading="Navigation">
+            {[
+              { href: "/", label: "Dashboard", icon: LayoutDashboardIcon },
+              { href: "/parcels", label: "Parcels", icon: PackageIcon },
+              { href: "/logs", label: "Logs", icon: ScrollTextIcon },
+              { href: "/dropboxes", label: "Drop Boxes", icon: BoxIcon },
+              { href: "/debug", label: "Debug", icon: ActivityIcon },
+              { href: "/profile", label: "Profile", icon: UserRoundIcon },
+            ].map((item) => {
+              const Icon = item.icon
+              return (
+                <CommandItem
+                  key={item.href}
+                  value={`${item.label} ${item.href}`}
+                  onSelect={() => { setCommandOpen(false); router.push(item.href) }}
+                >
+                  <Icon />
+                  {item.label}
+                </CommandItem>
+              )
+            })}
+            <CommandItem value="Sign out logout" onSelect={() => { setCommandOpen(false); void signOut() }}>
+              <LogOutIcon />
+              Sign out
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
     </SidebarProvider>
   )
 }

@@ -1,16 +1,11 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  BoxIcon,
   BugIcon,
   CopyIcon,
   DownloadIcon,
-  LayoutDashboardIcon,
-  LogOutIcon,
-  PackageIcon,
-  ScrollTextIcon,
   SearchIcon,
   Trash2Icon,
 } from "lucide-react"
@@ -18,15 +13,6 @@ import { AppShell } from "@/components/app-shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-} from "@/components/ui/command"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import {
@@ -53,7 +39,6 @@ export default function DebugPage() {
   const [connected, setConnected] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
   const [checkingSession, setCheckingSession] = useState(true)
-  const [commandOpen, setCommandOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -73,17 +58,6 @@ export default function DebugPage() {
       .finally(() => { if (active) setCheckingSession(false) })
     return () => { active = false }
   }, [router])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault()
-        setCommandOpen((open) => !open)
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
 
   useEffect(() => {
     if (!authenticated) return
@@ -108,11 +82,6 @@ export default function DebugPage() {
     (!topic || message.topic.toLowerCase().includes(topic.toLowerCase())),
   ), [messages, query, topic])
 
-  const signOut = useCallback(async () => {
-    await fetch(`${apiUrl}/api/v1/auth/logout`, { method: "POST", credentials: "include" }).catch(() => undefined)
-    router.replace("/login")
-  }, [router])
-
   function exportMessages() {
     const file = new Blob([JSON.stringify(visibleMessages, null, 2)], { type: "application/json" })
     const url = URL.createObjectURL(file)
@@ -128,16 +97,13 @@ export default function DebugPage() {
   }
 
   return (
-    <AppShell title="Debug" user={{ name: username, avatarUrl }} onSignOut={signOut}>
+    <AppShell title="Debug" user={{ name: username, avatarUrl }}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Debug console</h1>
           <p className="text-sm text-muted-foreground">Inspect messages received from your MQTT devices.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setCommandOpen(true)} className="text-muted-foreground">
-            <SearchIcon data-icon="inline-start" /> Search <CommandShortcut className="ml-2">⌘K</CommandShortcut>
-          </Button>
           <Badge variant={connected ? "secondary" : "outline"} className="gap-1.5">
             <span className={cn("size-1.5 rounded-full", connected ? "bg-primary" : "bg-muted-foreground/50")} />
             {connected ? "Live" : "Connecting"}
@@ -198,20 +164,6 @@ export default function DebugPage() {
         </CardContent>
       </Card>
 
-      <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
-        <CommandInput placeholder="Search workspace…" />
-        <CommandList>
-          <CommandEmpty>No results found.</CommandEmpty>
-          <CommandGroup heading="Navigation">
-            <CommandItem onSelect={() => { setCommandOpen(false); router.push("/") }}><LayoutDashboardIcon /> Dashboard</CommandItem>
-            <CommandItem onSelect={() => { setCommandOpen(false); router.push("/parcels") }}><PackageIcon /> Parcels</CommandItem>
-            <CommandItem onSelect={() => { setCommandOpen(false); router.push("/logs") }}><ScrollTextIcon /> Logs</CommandItem>
-            <CommandItem onSelect={() => { setCommandOpen(false); router.push("/dropboxes") }}><BoxIcon /> Drop Boxes</CommandItem>
-            <CommandItem onSelect={() => { setCommandOpen(false); router.push("/debug") }}><BugIcon /> Debug</CommandItem>
-            <CommandItem onSelect={() => { setCommandOpen(false); void signOut() }}><LogOutIcon /> Sign out</CommandItem>
-          </CommandGroup>
-        </CommandList>
-      </CommandDialog>
     </AppShell>
   )
 }
