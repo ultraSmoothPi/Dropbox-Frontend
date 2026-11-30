@@ -21,6 +21,7 @@ import {
 } from "lucide-react"
 import { AppShell } from "@/components/app-shell"
 import { DeliveriesChart, type DayBucket } from "@/components/dashboard/deliveries-chart"
+import { ErrorToast } from "@/components/error-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -147,7 +148,7 @@ export default function Page() {
   const [boxes, setBoxes] = useState<DropBox[]>([])
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingData, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<string[]>([])
   const [connected, setConnected] = useState(false)
   const [name, setName] = useState("")
   // The clock starts on the client: reading the time during prerender is not allowed with Cache Components.
@@ -165,19 +166,23 @@ export default function Page() {
   const [freshId, setFreshId] = useState("")
 
   const load = useCallback(async () => {
-    try {
-      const [nextParcels, nextBoxes] = await Promise.all([
-        api<Parcel[]>("/api/v1/parcels"),
-        api<DropBox[]>("/api/v1/dropboxes"),
-      ])
-      setParcels(nextParcels ?? [])
-      setBoxes(nextBoxes ?? [])
-      setError("")
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not load your dashboard")
-    } finally {
-      setLoading(false)
+    const [parcelsResult, boxesResult] = await Promise.allSettled([
+      api<Parcel[]>("/api/v1/parcels"),
+      api<DropBox[]>("/api/v1/dropboxes"),
+    ])
+    const nextErrors: string[] = []
+    if (parcelsResult.status === "fulfilled") {
+      setParcels(parcelsResult.value ?? [])
+    } else {
+      nextErrors.push(parcelsResult.reason instanceof Error ? parcelsResult.reason.message : "Could not load parcels")
     }
+    if (boxesResult.status === "fulfilled") {
+      setBoxes(boxesResult.value ?? [])
+    } else {
+      nextErrors.push(boxesResult.reason instanceof Error ? boxesResult.reason.message : "Could not load drop boxes")
+    }
+    setError(nextErrors)
+    setLoading(false)
   }, [])
 
   // Initial load, then refresh parcels and boxes so gateway results show up without a reload.
@@ -308,17 +313,10 @@ export default function Page() {
         </div>
       </div>
 
-      {error && (
-        <p role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {error}
-          <Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>
-        </p>
-      )}
-
       {/* Summary */}
       <section aria-label="Summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          featured
+          tone="accent"
           label="Waiting for delivery"
           icon={ClockIcon}
           loading={loading}
@@ -328,6 +326,7 @@ export default function Page() {
         <MetricCard
           label="Delivered · 7 days"
           icon={CheckCircle2Icon}
+          tone="success"
           loading={loading}
           value={delivered7}
           foot={
@@ -342,6 +341,7 @@ export default function Page() {
         <MetricCard
           label="Rejected at box · 7 days"
           icon={XCircleIcon}
+          tone="danger"
           loading={loading}
           value={rejected7}
           foot="Scanned tracking number did not match"
@@ -349,6 +349,7 @@ export default function Page() {
         <MetricCard
           label="Boxes online"
           icon={WifiIcon}
+          tone="primary"
           loading={loading}
           value={<>{online}<span className="text-base font-medium text-muted-foreground">/{boxes.length}</span></>}
           foot={
@@ -601,6 +602,8 @@ export default function Page() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ErrorToast messages={error} />
     </AppShell>
   )
 }
@@ -611,32 +614,65 @@ function mergeMessages(current: Message[], incoming: Message[]) {
   return [...byId.values()].sort((a, b) => toTime(b.time) - toTime(a.time)).slice(0, 50)
 }
 
-function MetricCard({ label, icon: Icon, value, foot, featured, loading }: {
+type MetricTone = "default" | "accent" | "success" | "danger" | "primary"
+
+const metricTones: Record<MetricTone, { card: string; label: string; chip: string; foot: string }> = {
+  default: {
+    card: "",
+    label: "text-muted-foreground",
+    chip: "bg-[#E8F0E9] text-[#4F7260] dark:bg-[#34483A] dark:text-[#A8C3AE]",
+    foot: "text-muted-foreground",
+  },
+  accent: {
+    card: "bg-mustard-soft ring-mustard/35",
+    label: "text-mustard-strong",
+    chip: "bg-card text-mustard-strong",
+    foot: "text-mustard-strong",
+  },
+  success: {
+    card: "bg-[#DCFCE7] ring-success/25 dark:bg-success/15",
+    label: "text-[#15803D] dark:text-success",
+    chip: "bg-card text-[#15803D] dark:text-success",
+    foot: "text-[#15803D] dark:text-success",
+  },
+  danger: {
+    card: "bg-[#FEE2E2] ring-destructive/25 dark:bg-destructive/15",
+    label: "text-[#B91C1C] dark:text-destructive",
+    chip: "bg-card text-[#B91C1C] dark:text-destructive",
+    foot: "text-[#B91C1C] dark:text-destructive",
+  },
+  primary: {
+    card: "bg-[#E8F0E9] ring-primary/25 dark:bg-[#34483A]",
+    label: "text-[#4F7260] dark:text-[#A8C3AE]",
+    chip: "bg-card text-[#4F7260] dark:text-[#A8C3AE]",
+    foot: "text-[#4F7260] dark:text-[#A8C3AE]",
+  },
+}
+
+function MetricCard({ label, icon: Icon, value, foot, tone = "default", loading }: {
   label: string
   icon: typeof ClockIcon
   value: React.ReactNode
   foot: React.ReactNode
-  featured?: boolean
+  tone?: MetricTone
   loading?: boolean
 }) {
+  const styles = metricTones[tone]
   return (
     <Card className={cn(
       "gap-2.5 rounded-2xl px-5 py-[18px] transition-[box-shadow,translate] duration-200 hover:-translate-y-0.5 hover:shadow-lg",
-      featured && "bg-mustard-soft ring-mustard/35",
+      styles.card,
     )}>
-      <div className={cn("flex items-center justify-between text-[13px] font-medium text-muted-foreground", featured && "text-mustard-strong")}>
+      <div className={cn("flex items-center justify-between text-[13px] font-medium", styles.label)}>
         {label}
-        <span className={cn(
-          "flex size-[34px] items-center justify-center rounded-[10px]",
-          featured ? "bg-card text-mustard-strong" : "bg-[#E8F0E9] text-[#4F7260] dark:bg-[#34483A] dark:text-[#A8C3AE]",
-        )}>
+        <span className={cn("flex size-[34px] items-center justify-center rounded-[10px]", styles.chip)}>
           <Icon className="size-[18px]" />
         </span>
       </div>
       {loading
         ? <Skeleton className="h-8 w-16" />
         : <p className="text-[30px] leading-tight font-semibold tracking-tight tabular-nums">{value}</p>}
-      <div className={cn("flex min-h-4 items-center text-xs text-muted-foreground", featured && "text-mustard-strong")}>{loading ? null : foot}</div>
+      <div className={cn("flex min-h-4 items-center text-xs", styles.foot)}>{loading ? null : foot}</div>
     </Card>
   )
 }

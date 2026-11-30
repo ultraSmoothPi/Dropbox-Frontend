@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { QRCodeSVG } from "qrcode.react"
 import { CheckIcon, CopyIcon, LoaderCircleIcon, PencilIcon, PlusIcon, QrCodeIcon, RefreshCwIcon, Trash2Icon } from "lucide-react"
 import { AppShell } from "@/components/app-shell"
+import { ErrorToast } from "@/components/error-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -143,8 +144,6 @@ export default function Page() {
         <Button onClick={() => { setError(""); setAddOpen(true) }}><PlusIcon data-icon="inline-start" /> Add drop box</Button>
       </div>
 
-      {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
-
       {loading ? <div className="flex items-center gap-2 py-12 text-sm text-muted-foreground"><LoaderCircleIcon className="animate-spin" /> Loading drop boxes…</div>
         : boxes.length === 0 ? <Empty className="min-h-64 border"><EmptyHeader><EmptyTitle>No drop boxes yet</EmptyTitle><EmptyDescription>Add your first box to save it to your account, then onboard its Raspberry Pi.</EmptyDescription></EmptyHeader><Button variant="outline" onClick={() => setAddOpen(true)}><PlusIcon data-icon="inline-start" /> Add drop box</Button></Empty>
           : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{boxes.map((box) => {
@@ -209,7 +208,6 @@ export default function Page() {
           <DialogFooter><Button onClick={() => { setOnboardOpen(false); setOnboarding(null) }}>{onboarded ? "Done" : "Close"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null) }}>
         <DialogContent>
           <DialogHeader>
@@ -226,6 +224,8 @@ export default function Page() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ErrorToast messages={error ? [error] : []} />
     </AppShell>
   )
 }
