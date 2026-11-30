@@ -28,6 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { BoxPicker } from "@/components/ui/box-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchSession } from "@/lib/session"
@@ -40,6 +41,7 @@ type Parcel = {
   description?: string | null
   carrier?: string | null
   status: ParcelStatus
+  boxIds?: string[]
   completedByBoxId?: string | null
   createdAt?: string
   updatedAt?: string
@@ -159,6 +161,7 @@ export default function Page() {
   const [trackingId, setTrackingId] = useState("")
   const [carrier, setCarrier] = useState("")
   const [description, setDescription] = useState("")
+  const [parcelBoxIds, setParcelBoxIds] = useState<string[]>([])
   const [freshId, setFreshId] = useState("")
 
   const load = useCallback(async () => {
@@ -247,22 +250,32 @@ export default function Page() {
     return items.filter((item) => !Number.isNaN(item.time)).sort((a, b) => b.time - a.time).slice(0, 12)
   }, [messages, parcels, boxById])
 
+  function boxNames(ids?: string[]) {
+    if (!ids || ids.length === 0) return "—"
+    return ids.map((id) => boxById.get(id)?.name ?? id.slice(0, 8)).join(", ")
+  }
+
   function openAdd() {
     setTrackingId("")
     setCarrier("")
     setDescription("")
+    setParcelBoxIds([])
     setFormError("")
     setAddOpen(true)
   }
 
   async function createParcel(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (parcelBoxIds.length === 0) {
+      setFormError("Assign this parcel to at least one box")
+      return
+    }
     setSaving(true)
     setFormError("")
     try {
       const created = await api<Parcel>("/api/v1/parcels", {
         method: "POST",
-        body: JSON.stringify({ trackingId: trackingId.trim(), description: description.trim(), carrier: carrier.trim() }),
+        body: JSON.stringify({ trackingId: trackingId.trim(), description: description.trim(), carrier: carrier.trim(), boxIds: parcelBoxIds }),
       })
       setParcels((current) => [created, ...current])
       setFreshId(created.id)
@@ -452,7 +465,7 @@ export default function Page() {
         <Card className="min-w-0 rounded-2xl">
           <CardHeader>
             <CardTitle className="font-semibold">Waiting parcels</CardTitle>
-            <CardDescription>A box accepts these tracking numbers when they are scanned</CardDescription>
+            <CardDescription>Each assigned box accepts the parcel when it is scanned</CardDescription>
             <CardAction>
               <Link href="/parcels" className={cn(buttonVariants({ variant: "link", size: "sm" }), "px-0")}>
                 All parcels <ArrowRightIcon data-icon="inline-end" />
@@ -473,6 +486,7 @@ export default function Page() {
                   <TableRow>
                     <TableHead>Tracking number</TableHead>
                     <TableHead>Carrier</TableHead>
+                    <TableHead>Boxes</TableHead>
                     <TableHead>Description</TableHead>
                     <TableHead className="w-24">Status</TableHead>
                     <TableHead className="w-24 text-right">Added</TableHead>
@@ -483,6 +497,7 @@ export default function Page() {
                     <TableRow key={parcel.id} className={cn(parcel.id === freshId && "animate-in fade-in bg-mustard-soft/60")}>
                       <TableCell className="font-mono text-xs font-medium">{parcel.trackingId}</TableCell>
                       <TableCell className="max-w-32 truncate">{parcel.carrier || <span className="text-muted-foreground">—</span>}</TableCell>
+                      <TableCell className="max-w-40 truncate text-muted-foreground">{boxNames(parcel.boxIds)}</TableCell>
                       <TableCell className="max-w-56 truncate text-muted-foreground">{parcel.description || "—"}</TableCell>
                       <TableCell><Badge variant="accent"><ClockIcon />Waiting</Badge></TableCell>
                       <TableCell className="text-right text-xs text-muted-foreground">{relative(toTime(parcel.createdAt), now)}</TableCell>
@@ -547,12 +562,12 @@ export default function Page() {
       </section>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add parcel</DialogTitle>
-            <DialogDescription>Your drop box will open for this tracking number. You can edit the number until it is delivered.</DialogDescription>
+            <DialogDescription>Assign the tracking number to the boxes that may receive it. You can edit it until it is delivered.</DialogDescription>
           </DialogHeader>
-          <form id="dashboard-parcel-form" onSubmit={(event) => void createParcel(event)}>
+          <form id="dashboard-parcel-form" onSubmit={(event) => void createParcel(event)} className="grid gap-5 sm:grid-cols-2">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="dash-tracking-id">Tracking number</FieldLabel>
@@ -570,10 +585,17 @@ export default function Page() {
                 <Textarea id="dash-description" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What is inside?" />
               </Field>
             </FieldGroup>
+            <FieldGroup className="sm:border-l sm:pl-5">
+              <Field>
+                <FieldLabel>Deliver to boxes</FieldLabel>
+                <BoxPicker boxes={boxes} value={parcelBoxIds} onChange={setParcelBoxIds} />
+                <FieldDescription>Choose at least one box. Only these boxes can receive the parcel.</FieldDescription>
+              </Field>
+            </FieldGroup>
           </form>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button type="submit" form="dashboard-parcel-form" disabled={saving || !trackingId.trim()}>
+            <Button type="submit" form="dashboard-parcel-form" disabled={saving || !trackingId.trim() || parcelBoxIds.length === 0}>
               {saving && <LoaderCircleIcon className="animate-spin" />} Add parcel
             </Button>
           </DialogFooter>

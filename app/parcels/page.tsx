@@ -11,6 +11,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { BoxPicker } from "@/components/ui/box-picker"
 import {
   Table,
   TableBody,
@@ -27,10 +28,12 @@ type Parcel = {
   description?: string | null
   carrier?: string | null
   status: ParcelStatus
+  boxIds?: string[]
   completedByBoxId?: string | null
   createdAt?: string
   updatedAt?: string
 }
+type DropBox = { id: string; name: string; location?: string | null }
 type Envelope<T> = { data?: T; message?: string }
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/$/, "")
@@ -55,8 +58,15 @@ function formatDate(value?: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date)
 }
 
+function sameBoxSet(a: string[], b: string[]) {
+  if (a.length !== b.length) return false
+  const set = new Set(b)
+  return a.every((id) => set.has(id))
+}
+
 export default function Page() {
   const [parcels, setParcels] = useState<Parcel[]>([])
+  const [boxes, setBoxes] = useState<DropBox[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState("")
@@ -65,18 +75,21 @@ export default function Page() {
   const [trackingId, setTrackingId] = useState("")
   const [description, setDescription] = useState("")
   const [carrier, setCarrier] = useState("")
+  const [boxIds, setBoxIds] = useState<string[]>([])
   const [addOpen, setAddOpen] = useState(false)
   const [editing, setEditing] = useState<Parcel | null>(null)
   const [editTrackingId, setEditTrackingId] = useState("")
   const [editDescription, setEditDescription] = useState("")
   const [editCarrier, setEditCarrier] = useState("")
+  const [editBoxIds, setEditBoxIds] = useState<string[]>([])
 
   useEffect(() => {
     let active = true
-    api<Parcel[]>("/api/v1/parcels")
-      .then((result) => {
+    Promise.all([api<Parcel[]>("/api/v1/parcels"), api<DropBox[]>("/api/v1/dropboxes")])
+      .then(([result, nextBoxes]) => {
         if (!active) return
         setParcels(result)
+        setBoxes(nextBoxes ?? [])
         setError("")
       })
       .catch((reason: unknown) => {
@@ -88,20 +101,39 @@ export default function Page() {
     return () => { active = false }
   }, [])
 
+  function boxNames(ids?: string[]) {
+    if (!ids || ids.length === 0) return "—"
+    return ids.map((id) => boxes.find((box) => box.id === id)?.name ?? id.slice(0, 8)).join(", ")
+  }
+
+  function openAdd() {
+    setTrackingId("")
+    setDescription("")
+    setCarrier("")
+    setBoxIds([])
+    setError("")
+    setAddOpen(true)
+  }
+
   function replaceParcel(updated: Parcel) {
     setParcels((current) => current.map((parcel) => parcel.id === updated.id ? updated : parcel))
   }
 
   async function createParcel(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (boxIds.length === 0) {
+      setError("Assign this parcel to at least one box")
+      return
+    }
     setSaving(true)
     setError("")
     try {
-      const created = await api<Parcel>("/api/v1/parcels", { method: "POST", body: JSON.stringify({ trackingId: trackingId.trim(), description: description.trim(), carrier: carrier.trim() }) })
+      const created = await api<Parcel>("/api/v1/parcels", { method: "POST", body: JSON.stringify({ trackingId: trackingId.trim(), description: description.trim(), carrier: carrier.trim(), boxIds }) })
       setParcels((current) => [created, ...current])
       setTrackingId("")
       setDescription("")
       setCarrier("")
+      setBoxIds([])
       setAddOpen(false)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not add tracking number")
@@ -135,16 +167,18 @@ export default function Page() {
     setEditTrackingId(parcel.trackingId)
     setEditDescription(parcel.description ?? "")
     setEditCarrier(parcel.carrier ?? "")
+    setEditBoxIds(parcel.boxIds ?? [])
     setError("")
   }
 
   async function saveEdit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!editing) return
-    const payload: { trackingId?: string; description?: string; carrier?: string } = {}
+    const payload: { trackingId?: string; description?: string; carrier?: string; boxIds?: string[] } = {}
     if (editing.status === "waiting" && editTrackingId.trim() && editTrackingId.trim() !== editing.trackingId) payload.trackingId = editTrackingId.trim()
     if (editDescription.trim() !== (editing.description ?? "")) payload.description = editDescription.trim()
     if (editCarrier.trim() !== (editing.carrier ?? "")) payload.carrier = editCarrier.trim()
+    if (editing.status === "waiting" && !sameBoxSet(editBoxIds, editing.boxIds ?? [])) payload.boxIds = editBoxIds
     if (Object.keys(payload).length === 0) return
     setSaving(true)
     setError("")
@@ -162,17 +196,19 @@ export default function Page() {
   const editDirty = editing ? (
     (editWaiting && editTrackingId.trim() !== editing.trackingId) ||
     editDescription.trim() !== (editing.description ?? "") ||
-    editCarrier.trim() !== (editing.carrier ?? "")
+    editCarrier.trim() !== (editing.carrier ?? "") ||
+    (editWaiting && !sameBoxSet(editBoxIds, editing.boxIds ?? []))
   ) : false
+  const editBoxesValid = !editWaiting || editBoxIds.length > 0 || (editing?.boxIds ?? []).length === 0
 
   return (
     <AppShell title="Parcels">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Parcels</h1>
-          <p className="text-sm text-muted-foreground">Track incoming deliveries; the drop box updates the final status.</p>
+          <p className="text-sm text-muted-foreground">Track incoming deliveries and choose which box may receive each one.</p>
         </div>
-        <Button onClick={() => { setError(""); setAddOpen(true) }}>
+        <Button onClick={openAdd}>
           <PackagePlusIcon data-icon="inline-start" /> Report parcel
         </Button>
       </div>
@@ -186,9 +222,9 @@ export default function Page() {
           <EmptyHeader>
             <EmptyMedia variant="icon"><PackageIcon /></EmptyMedia>
             <EmptyTitle>No parcels yet</EmptyTitle>
-            <EmptyDescription>Add a tracking number so the drop box can recognize the delivery when it arrives.</EmptyDescription>
+            <EmptyDescription>Add a tracking number and assign it to a box so the delivery is accepted in the right place.</EmptyDescription>
           </EmptyHeader>
-          <Button variant="outline" onClick={() => setAddOpen(true)}><PackagePlusIcon data-icon="inline-start" /> Report parcel</Button>
+          <Button variant="outline" onClick={openAdd}><PackagePlusIcon data-icon="inline-start" /> Report parcel</Button>
         </Empty>
       ) : (
         <Card className="min-w-0">
@@ -203,6 +239,7 @@ export default function Page() {
                   <TableHead>Tracking</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead className="w-28">Carrier</TableHead>
+                  <TableHead>Boxes</TableHead>
                   <TableHead className="w-28">Status</TableHead>
                   <TableHead className="w-44">Added</TableHead>
                   <TableHead className="w-28">Actions</TableHead>
@@ -218,6 +255,7 @@ export default function Page() {
                       <TableCell className="font-mono text-xs">{parcel.trackingId}</TableCell>
                       <TableCell className="max-w-64 truncate text-muted-foreground">{parcel.description || "—"}</TableCell>
                       <TableCell className="max-w-28 truncate text-muted-foreground">{parcel.carrier || "—"}</TableCell>
+                      <TableCell className="max-w-48 truncate text-muted-foreground">{boxNames(parcel.boxIds)}</TableCell>
                       <TableCell><Badge variant={meta.variant}>{meta.label}</Badge></TableCell>
                       <TableCell className="text-muted-foreground">{formatDate(parcel.createdAt)}</TableCell>
                       <TableCell>
@@ -242,12 +280,12 @@ export default function Page() {
       )}
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Report a parcel</DialogTitle>
-            <DialogDescription>Add the tracking number and optional details. The drop box will match it when the parcel arrives.</DialogDescription>
+            <DialogDescription>Add the tracking number, choose the boxes that may receive it, and optional details.</DialogDescription>
           </DialogHeader>
-          <form id="parcel-create-form" onSubmit={(event) => void createParcel(event)}>
+          <form id="parcel-create-form" onSubmit={(event) => void createParcel(event)} className="grid gap-5 sm:grid-cols-2">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="tracking-id">Tracking number</FieldLabel>
@@ -265,10 +303,17 @@ export default function Page() {
                 <FieldDescription>Optional. Up to 500 characters.</FieldDescription>
               </Field>
             </FieldGroup>
+            <FieldGroup className="sm:border-l sm:pl-5">
+              <Field>
+                <FieldLabel>Deliver to boxes</FieldLabel>
+                <BoxPicker boxes={boxes} value={boxIds} onChange={setBoxIds} />
+                <FieldDescription>Choose at least one box. Only these boxes can receive the parcel.</FieldDescription>
+              </Field>
+            </FieldGroup>
           </form>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button type="submit" form="parcel-create-form" disabled={saving || !trackingId.trim()}>
+            <Button type="submit" form="parcel-create-form" disabled={saving || !trackingId.trim() || boxIds.length === 0}>
               {saving && <LoaderCircleIcon className="animate-spin" />} Save parcel
             </Button>
           </DialogFooter>
@@ -276,12 +321,12 @@ export default function Page() {
       </Dialog>
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null) }}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Edit parcel</DialogTitle>
-            <DialogDescription>Description and carrier can be edited any time. The tracking number can only change while waiting.</DialogDescription>
+            <DialogDescription>Description and carrier can be edited any time. The tracking number and boxes can only change while waiting.</DialogDescription>
           </DialogHeader>
-          <form id="parcel-edit-form" onSubmit={(event) => void saveEdit(event)}>
+          <form id="parcel-edit-form" onSubmit={(event) => void saveEdit(event)} className="grid gap-5 sm:grid-cols-2">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="edit-tracking-id">Tracking number</FieldLabel>
@@ -297,10 +342,17 @@ export default function Page() {
                 <Textarea id="edit-parcel-description" maxLength={500} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} placeholder="What is inside?" />
               </Field>
             </FieldGroup>
+            <FieldGroup className="sm:border-l sm:pl-5">
+              <Field>
+                <FieldLabel>Deliver to boxes</FieldLabel>
+                <BoxPicker boxes={boxes} value={editBoxIds} onChange={setEditBoxIds} disabled={!editWaiting} />
+                <FieldDescription>{editWaiting ? "Only these boxes can receive the parcel." : "Boxes are locked once a parcel is complete or failed."}</FieldDescription>
+              </Field>
+            </FieldGroup>
           </form>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
-            <Button type="submit" form="parcel-edit-form" disabled={saving || !editTrackingId.trim() || !editDirty}>
+            <Button type="submit" form="parcel-edit-form" disabled={saving || !editTrackingId.trim() || !editDirty || !editBoxesValid}>
               {saving && <LoaderCircleIcon className="animate-spin" />} Save changes
             </Button>
           </DialogFooter>

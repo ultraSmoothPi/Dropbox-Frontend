@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { QRCodeSVG } from "qrcode.react"
-import { CheckIcon, CopyIcon, LoaderCircleIcon, PlusIcon, QrCodeIcon, RefreshCwIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, LoaderCircleIcon, PencilIcon, PlusIcon, QrCodeIcon, RefreshCwIcon, Trash2Icon } from "lucide-react"
 import { AppShell } from "@/components/app-shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -43,6 +43,12 @@ export default function Page() {
   const [onboardOpen, setOnboardOpen] = useState(false)
   const [onboarding, setOnboarding] = useState<Onboarding | null>(null)
   const [copied, setCopied] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DropBox | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [editing, setEditing] = useState<DropBox | null>(null)
+  const [editName, setEditName] = useState("")
+  const [editLocation, setEditLocation] = useState("")
+  const [editSaving, setEditSaving] = useState(false)
 
   const loadBoxes = useCallback(async () => {
     try { setBoxes(await api<DropBox[]>("/api/v1/dropboxes")); setError("") }
@@ -97,6 +103,36 @@ export default function Page() {
     await navigator.clipboard.writeText(qrValue); setCopied(true); window.setTimeout(() => setCopied(false), 1800)
   }
 
+  async function deleteDropBox() {
+    if (!deleteTarget) return
+    setDeleting(true); setError("")
+    try {
+      await api<void>(`/api/v1/dropboxes/${encodeURIComponent(deleteTarget.id)}`, { method: "DELETE" })
+      setBoxes((current) => current.filter((box) => box.id !== deleteTarget.id))
+      if (onboarding?.dropBox.id === deleteTarget.id) { setOnboardOpen(false); setOnboarding(null) }
+      setDeleteTarget(null)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not delete drop box") }
+    finally { setDeleting(false) }
+  }
+
+  function openEdit(box: DropBox) {
+    setError(""); setEditing(box); setEditName(box.name); setEditLocation(box.location ?? "")
+  }
+
+  async function saveEdit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editing) return
+    setEditSaving(true); setError("")
+    try {
+      const updated = await api<DropBox>(`/api/v1/dropboxes/${encodeURIComponent(editing.id)}`, { method: "PATCH", body: JSON.stringify({ name: editName.trim(), location: editLocation.trim() }) })
+      setBoxes((current) => current.map((box) => box.id === updated.id ? updated : box))
+      setEditing(null)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not update drop box") }
+    finally { setEditSaving(false) }
+  }
+
+  const editDirty = editing ? (editName.trim() !== editing.name || editLocation.trim() !== (editing.location ?? "")) : false
+
   return (
     <AppShell title="Drop Boxes">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -121,7 +157,17 @@ export default function Page() {
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
                 <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Last seen</span><span>{formatSeen(box.lastSeenAt)}</span></div>
-                {!claimed && <Button variant="outline" className="w-full" disabled={saving} onClick={() => void startOnboarding(box)}><QrCodeIcon data-icon="inline-start" /> Onboard box</Button>}
+                <div className="flex items-center gap-2">
+                  {!claimed && <Button variant="outline" className="flex-1" disabled={saving} onClick={() => void startOnboarding(box)}><QrCodeIcon data-icon="inline-start" /> Onboard box</Button>}
+                  <div className={claimed ? "ml-auto flex items-center gap-1" : "flex items-center gap-1"}>
+                    <Button variant="ghost" size="icon-sm" disabled={deleting} onClick={() => openEdit(box)} aria-label="Edit drop box" title="Edit drop box">
+                      <PencilIcon />
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" disabled={deleting} onClick={() => { setError(""); setDeleteTarget(box) }} aria-label="Delete drop box" title="Delete drop box">
+                      <Trash2Icon />
+                    </Button>
+                  </div>
+                </div>
               </CardContent>
             </Card>
           })}</div>}
@@ -139,6 +185,19 @@ export default function Page() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !editSaving) setEditing(null) }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Edit drop box</DialogTitle><DialogDescription>Update the name and location shown for this box. Its device and parcels are unaffected.</DialogDescription></DialogHeader>
+          <form id="dropbox-edit-form" onSubmit={(event) => void saveEdit(event)}>
+            <FieldGroup>
+              <Field><FieldLabel htmlFor="edit-box-name">Name</FieldLabel><Input id="edit-box-name" autoFocus maxLength={100} required value={editName} onChange={(event) => setEditName(event.target.value)} placeholder="Front porch" /></Field>
+              <Field><FieldLabel htmlFor="edit-box-location">Location</FieldLabel><Input id="edit-box-location" maxLength={200} value={editLocation} onChange={(event) => setEditLocation(event.target.value)} placeholder="Bangkok" /><FieldDescription>Optional. Add a room or address label.</FieldDescription></Field>
+            </FieldGroup>
+          </form>
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={editSaving}>Cancel</Button><Button type="submit" form="dropbox-edit-form" disabled={editSaving || !editName.trim() || !editDirty}>{editSaving && <LoaderCircleIcon className="animate-spin" />} Save changes</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={onboardOpen} onOpenChange={(open) => { setOnboardOpen(open); if (!open) setOnboarding(null) }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>{onboarded ? "Box onboarded" : "Onboard your Raspberry Pi"}</DialogTitle><DialogDescription>{onboarded ? `${onboarding?.dropBox.name} has securely claimed its device certificate.` : "Open the dropbox-iot setup on the Pi and point its camera at this code. The claim code expires in 10 minutes."}</DialogDescription></DialogHeader>
@@ -148,6 +207,23 @@ export default function Page() {
             <Button variant="outline" size="sm" onClick={() => void loadBoxes()}><RefreshCwIcon data-icon="inline-start" /> Refresh status</Button>
           </div>
           <DialogFooter><Button onClick={() => { setOnboardOpen(false); setOnboarding(null) }}>{onboarded ? "Done" : "Close"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete drop box?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.name} will be removed and its device will lose access immediately. Parcels assigned to this box will stop targeting it; any parcel left without a box may be accepted by any box.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</Button>
+            <Button type="button" variant="destructive" onClick={() => void deleteDropBox()} disabled={deleting}>
+              {deleting ? <LoaderCircleIcon className="animate-spin" /> : <Trash2Icon />} Delete drop box
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </AppShell>
