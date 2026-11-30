@@ -155,13 +155,14 @@ export function AppShell({ title, user, onSignOut, children }: AppShellProps) {
               </Avatar>
               <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
                 <p className="truncate text-xs font-medium">{name}</p>
-                <p className="truncate text-xs text-muted-foreground">Workspace member</p>
+                <p className="truncate text-xs text-sidebar-foreground/70">Workspace member</p>
               </div>
             </Link>
             <Button
               variant="ghost"
               size="icon-sm"
               onClick={onSignOut ?? (() => router.replace("/login"))}
+              className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring"
               aria-label="Sign out"
               title="Sign out"
             >

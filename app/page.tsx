@@ -626,25 +626,25 @@ const metricTones: Record<MetricTone, { card: string; label: string; chip: strin
   accent: {
     card: "bg-mustard-soft ring-mustard/35",
     label: "text-mustard-strong",
-    chip: "bg-card text-mustard-strong",
+    chip: "bg-popover text-mustard-strong",
     foot: "text-mustard-strong",
   },
   success: {
     card: "bg-[#DCFCE7] ring-success/25 dark:bg-success/15",
     label: "text-[#15803D] dark:text-success",
-    chip: "bg-card text-[#15803D] dark:text-success",
+    chip: "bg-popover text-[#15803D] dark:text-success",
     foot: "text-[#15803D] dark:text-success",
   },
   danger: {
     card: "bg-[#FEE2E2] ring-destructive/25 dark:bg-destructive/15",
     label: "text-[#B91C1C] dark:text-destructive",
-    chip: "bg-card text-[#B91C1C] dark:text-destructive",
+    chip: "bg-popover text-[#B91C1C] dark:text-destructive",
     foot: "text-[#B91C1C] dark:text-destructive",
   },
   primary: {
     card: "bg-[#E8F0E9] ring-primary/25 dark:bg-[#34483A]",
     label: "text-[#4F7260] dark:text-[#A8C3AE]",
-    chip: "bg-card text-[#4F7260] dark:text-[#A8C3AE]",
+    chip: "bg-popover text-[#4F7260] dark:text-[#A8C3AE]",
     foot: "text-[#4F7260] dark:text-[#A8C3AE]",
   },
 }
