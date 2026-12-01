@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import {
   PackageCheckIcon,
@@ -38,6 +38,14 @@ type DeviceLog = {
   imageStatus: "present" | "missing" | string
 }
 
+type ParcelInfo = {
+  id: string
+  trackingId: string
+  description?: string | null
+  carrier?: string | null
+  status: string
+}
+
 type IntrusionEvent = {
   id: string
   dropBoxId: string
@@ -55,6 +63,31 @@ type IntrusionEvent = {
 }
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/$/, "")
+
+type LogFilter = "all" | "parcels" | "security" | "device"
+
+const LOG_FILTERS: { value: LogFilter; label: string; emptyLabel: string }[] = [
+  { value: "all", label: "All", emptyLabel: "device" },
+  { value: "parcels", label: "Parcels", emptyLabel: "parcel" },
+  { value: "security", label: "Security", emptyLabel: "security" },
+  { value: "device", label: "Device", emptyLabel: "device" },
+]
+
+const REASON_LABELS: Record<string, string> = {
+  tracking_not_found: "Tracking not registered",
+  parcel_not_placed: "Parcel not placed",
+  lwt: "Connection lost",
+}
+
+function reasonLabel(value: string) {
+  return REASON_LABELS[value] ?? value.replaceAll("_", " ")
+}
+
+function logFilter(type: string): LogFilter {
+  if (type.startsWith("parcel.")) return "parcels"
+  if (type === "person.detected" || type === "box.tampered") return "security"
+  return "device"
+}
 
 const LOG_META: Record<string, { label: string; icon: typeof PackageIcon; hint: string }> = {
   "person.detected": { label: "Person detected", icon: ScanFaceIcon, hint: "Someone is in front of the box" },
@@ -138,11 +171,24 @@ async function fetchLogs(): Promise<DeviceLog[]> {
   return mergeLogs(Array.isArray(body.data) ? body.data : [], legacy)
 }
 
+async function fetchParcels(): Promise<ParcelInfo[]> {
+  try {
+    const response = await fetch(`${API_URL}/api/v1/parcels`, { credentials: "include" })
+    if (!response.ok) return []
+    const body = await response.json().catch(() => ({}))
+    return Array.isArray(body.data) ? body.data : []
+  } catch {
+    return []
+  }
+}
+
 function dataDetails(log: DeviceLog) {
   const data = log.data ?? {}
   const rows: string[] = []
   if (typeof data.trackingId === "string" && data.trackingId) rows.push(`Tracking ${data.trackingId}`)
-  if (typeof data.reason === "string" && data.reason) rows.push(`Reason ${data.reason.replaceAll("_", " ")}`)
+  if (typeof data.parcelId === "string" && data.parcelId) rows.push(`Parcel ${data.parcelId}`)
+  if (typeof data.symbology === "string" && data.symbology) rows.push(`Symbology ${data.symbology.toUpperCase()}`)
+  if (typeof data.reason === "string" && data.reason) rows.push(`Reason ${reasonLabel(data.reason)}`)
   if (typeof data.detector === "string" && data.detector) rows.push(`Detector ${data.detector.replaceAll("_", " ")}`)
   if (typeof data.action === "string" && data.action && data.action !== "none") rows.push(`Action ${data.action.replaceAll("_", " ")}`)
   if (typeof data.sensor === "string" && data.sensor) rows.push(`Sensor ${data.sensor}`)
@@ -154,13 +200,17 @@ function dataDetails(log: DeviceLog) {
 
 export default function Page() {
   const [logs, setLogs] = useState<DeviceLog[]>([])
+  const [parcels, setParcels] = useState<ParcelInfo[]>([])
+  const [filter, setFilter] = useState<LogFilter>("all")
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState("")
 
   const loadLogs = useCallback(async () => {
     try {
-      setLogs(await fetchLogs())
+      const [items, parcelItems] = await Promise.all([fetchLogs(), fetchParcels()])
+      setLogs(items)
+      setParcels(parcelItems)
       setError("")
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load logs")
@@ -171,10 +221,11 @@ export default function Page() {
 
   useEffect(() => {
     let active = true
-    fetchLogs()
-      .then((items) => {
+    Promise.all([fetchLogs(), fetchParcels()])
+      .then(([items, parcelItems]) => {
         if (!active) return
         setLogs(items)
+        setParcels(parcelItems)
         setError("")
       })
       .catch((reason: unknown) => {
@@ -188,6 +239,19 @@ export default function Page() {
     }
   }, [])
 
+  const parcelByTracking = useMemo(() => {
+    const map = new Map<string, ParcelInfo>()
+    for (const parcel of parcels) {
+      if (parcel.trackingId) map.set(parcel.trackingId, parcel)
+    }
+    return map
+  }, [parcels])
+
+  const visibleLogs = useMemo(
+    () => (filter === "all" ? logs : logs.filter((log) => logFilter(log.type) === filter)),
+    [logs, filter],
+  )
+
   useEffect(() => {
     const source = new EventSource(`${API_URL}/api/v1/logs/stream`, { withCredentials: true })
     source.onopen = () => setConnected(true)
@@ -195,6 +259,11 @@ export default function Page() {
     source.onmessage = (event) => {
       try {
         const log = JSON.parse(event.data) as DeviceLog
+        if (log.type.startsWith("parcel.")) {
+          void fetchParcels().then((items) => {
+            if (items.length > 0) setParcels(items)
+          })
+        }
         setLogs((previous) => {
           const existing = previous.find((item) => item.id === log.id)
           const merged = existing
@@ -230,6 +299,21 @@ export default function Page() {
       </div>
 
       {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {!loading && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter device logs">
+          {LOG_FILTERS.map((item) => (
+            <Button
+              key={item.value}
+              size="sm"
+              variant={filter === item.value ? "secondary" : "ghost"}
+              aria-pressed={filter === item.value}
+              onClick={() => setFilter(item.value)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+      )}
       {loading ? (
         <p className="py-12 text-sm text-muted-foreground">Loading device logs…</p>
       ) : logs.length === 0 ? (
@@ -240,13 +324,24 @@ export default function Page() {
             <EmptyDescription>The box publishes a log to MQTT when someone approaches, a parcel is scanned, or the box is tampered with.</EmptyDescription>
           </EmptyHeader>
         </Empty>
+      ) : visibleLogs.length === 0 ? (
+        <Empty className="min-h-56 border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><ScrollTextIcon /></EmptyMedia>
+            <EmptyTitle>No {LOG_FILTERS.find((item) => item.value === filter)?.emptyLabel} events found</EmptyTitle>
+            <EmptyDescription>Switch filters or refresh to see other device activity.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <div className="flex flex-col gap-4">
-          {logs.map((log) => {
+          {visibleLogs.map((log) => {
             const meta = logMeta(log.type)
             const Icon = meta.icon
             const details = dataDetails(log)
             const summary = typeof log.data?.summary === "string" ? log.data.summary : ""
+            const trackingID = typeof log.data?.trackingId === "string" ? log.data.trackingId : ""
+            const parcel = trackingID ? parcelByTracking.get(trackingID) : undefined
+            const parcelContext = [parcel?.carrier, parcel?.description].filter(Boolean).join(" · ")
             return (
               <Card key={log.id}>
                 <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
@@ -264,6 +359,7 @@ export default function Page() {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   <p className="text-sm text-muted-foreground">{summary || meta.hint}</p>
+                  {parcelContext && <p className="text-xs text-muted-foreground">{parcelContext}</p>}
                   {details.length > 0 && (
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       {details.map((detail) => <span key={detail}>{detail}</span>)}
