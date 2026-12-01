@@ -92,6 +92,22 @@ export default function Page() {
         setParcels(result)
         setBoxes(nextBoxes ?? [])
         setError("")
+        // Opened from the LINE "add this parcel" button: open the add form
+        // with the tracking number filled in, then drop it from the URL so a
+        // refresh does not open the form again.
+        const url = new URL(window.location.href)
+        const fromLink = url.searchParams.get("trackingId")?.trim().slice(0, 128)
+        if (fromLink) {
+          url.searchParams.delete("trackingId")
+          window.history.replaceState(null, "", url.pathname + url.search + url.hash)
+          if (!result.some((parcel) => parcel.trackingId === fromLink)) {
+            setTrackingId(fromLink)
+            setDescription("")
+            setCarrier("")
+            setBoxIds(nextBoxes?.length === 1 ? [nextBoxes[0].id] : [])
+            setAddOpen(true)
+          }
+        }
       })
       .catch((reason: unknown) => {
         if (active) setError(reason instanceof Error ? reason.message : "Could not load parcels")
