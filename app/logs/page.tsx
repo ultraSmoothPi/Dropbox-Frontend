@@ -288,7 +288,7 @@ export default function Page() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Device logs</h1>
-          <p className="text-sm text-muted-foreground">Realtime MQTT events and security analysis from your drop boxes.</p>
+          <p className="text-sm text-muted-foreground">Live device events and security analysis from your drop boxes.</p>
         </div>
         <div className="flex items-center gap-3">
           <Badge variant={connected ? "secondary" : "outline"}>{connected ? "Live" : "Reconnecting"}</Badge>

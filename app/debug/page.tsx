@@ -274,17 +274,22 @@ export default function DebugPage() {
                   {expandedMessages.has(message.id) && (
                     <TableRow key={`${message.id}-details`}>
                       <TableCell id={`message-details-${message.id}`} colSpan={5} className="bg-muted/30 p-4">
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid min-w-0 gap-4">
+                          <dl className="grid min-w-0 gap-4 text-xs">
+                            <div className="min-w-0">
+                              <dt className="text-muted-foreground">Topic</dt>
+                              <dd className="mt-1 break-all font-mono">{message.topic}</dd>
+                            </div>
+                            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+                              <div><dt className="text-muted-foreground">QoS</dt><dd className="mt-1">{message.qos ?? 0}</dd></div>
+                              <div><dt className="text-muted-foreground">Publisher</dt><dd className="mt-1">{channelOf(message.topic) === "ack" ? "Backend" : "Device"}</dd></div>
+                              <div className="min-w-0"><dt className="text-muted-foreground">Received</dt><dd className="mt-1 break-words">{new Date(message.time).toLocaleString()}</dd></div>
+                            </div>
+                          </dl>
                           <div className="min-w-0">
                             <p className="mb-2 text-xs font-medium text-muted-foreground">Payload</p>
                             <pre className="max-h-96 overflow-auto rounded-md border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">{formatPayload(message.payload)}</pre>
                           </div>
-                          <dl className="grid content-start gap-2 text-xs sm:grid-cols-2">
-                            <div><dt className="text-muted-foreground">Topic</dt><dd className="mt-1 break-all font-mono">{message.topic}</dd></div>
-                            <div><dt className="text-muted-foreground">Received</dt><dd className="mt-1">{new Date(message.time).toLocaleString()}</dd></div>
-                            <div><dt className="text-muted-foreground">QoS</dt><dd className="mt-1">{message.qos ?? 0}</dd></div>
-                            <div><dt className="text-muted-foreground">Direction</dt><dd className="mt-1">{channelOf(message.topic) === "ack" ? "Backend → device" : "Device → backend"}</dd></div>
-                          </dl>
                         </div>
                       </TableCell>
                     </TableRow>
