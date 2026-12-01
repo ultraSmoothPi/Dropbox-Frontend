@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { ImageIcon, LockIcon, MailIcon, UserIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -14,8 +14,10 @@ const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080"
 
 export function RegisterForm() {
   const router = useRouter()
+  const avatarInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
+  const [avatarName, setAvatarName] = useState("")
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setPending(true)
@@ -64,11 +66,27 @@ export function RegisterForm() {
 
             <Field data-invalid={Boolean(error)}>
               <FieldLabel htmlFor="avatar">Profile image</FieldLabel>
-              <InputGroup className="h-10">
-                <InputGroupAddon><ImageIcon /></InputGroupAddon>
-                <InputGroupInput id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/gif" required aria-invalid={Boolean(error)} />
-              </InputGroup>
-              <FieldDescription>JPEG, PNG, or GIF up to 5 MB.</FieldDescription>
+              <div className="flex min-w-0 items-center gap-3 rounded-lg border bg-background p-2">
+                <input
+                  ref={avatarInput}
+                  id="avatar"
+                  name="avatar"
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="sr-only"
+                  onChange={(event) => setAvatarName(event.currentTarget.files?.[0]?.name ?? "")}
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => avatarInput.current?.click()}>
+                  <ImageIcon data-icon="inline-start" />
+                  Choose image
+                </Button>
+                <span className="min-w-0 truncate text-sm text-muted-foreground" aria-live="polite">
+                  {avatarName || "No image selected"}
+                </span>
+              </div>
+              <FieldDescription>Optional. JPEG, PNG, or GIF up to 5 MB.</FieldDescription>
             </Field>
 
             {error && <Field><FieldError>{error}</FieldError></Field>}

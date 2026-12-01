@@ -65,6 +65,19 @@ function sameBoxSet(a: string[], b: string[]) {
   return a.every((id) => set.has(id))
 }
 
+function detectCourier(trackingId: string): string {
+  const value = trackingId.trim().toUpperCase().replaceAll(/\s+/g, "")
+  if (/^TH\d{12}[A-Z]$/.test(value)) return "Shopee Express (SPX)"
+  if (/^(EE|ED|RR|RB|CP)\d{9}TH$/.test(value)) return "Thailand Post"
+  if (/^TH(?=[A-Z0-9]{11,12}$)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+$/.test(value)) return "Flash Express"
+  if (/^(KEX|TBK|SHP)\d{9,12}$/.test(value) && value.length >= 12 && value.length <= 15) return "KEX (Kerry Express)"
+  if (/^\d{10}$/.test(value)) return "DHL Express"
+  if (/^(?:\d{12,15}|JT[A-Z0-9]{10,13})$/.test(value)) return "J&T Express"
+  if (/^NVTH[A-Z0-9]{10,12}$/.test(value)) return "Ninja Van"
+  if (/^BEX(?:TH)?[A-Z0-9]+$/.test(value) && value.length >= 14 && value.length <= 18) return "Best Express"
+  return ""
+}
+
 export default function Page() {
   const [parcels, setParcels] = useState<Parcel[]>([])
   const [boxes, setBoxes] = useState<DropBox[]>([])
@@ -76,6 +89,7 @@ export default function Page() {
   const [trackingId, setTrackingId] = useState("")
   const [description, setDescription] = useState("")
   const [carrier, setCarrier] = useState("")
+  const [autoDetectedCarrier, setAutoDetectedCarrier] = useState("")
   const [boxIds, setBoxIds] = useState<string[]>([])
   const [addOpen, setAddOpen] = useState(false)
   const [editing, setEditing] = useState<Parcel | null>(null)
@@ -111,6 +125,7 @@ export default function Page() {
     setTrackingId("")
     setDescription("")
     setCarrier("")
+    setAutoDetectedCarrier("")
     setBoxIds([])
     setError("")
     setAddOpen(true)
@@ -134,6 +149,7 @@ export default function Page() {
       setTrackingId("")
       setDescription("")
       setCarrier("")
+      setAutoDetectedCarrier("")
       setBoxIds([])
       setAddOpen(false)
     } catch (reason) {
@@ -288,18 +304,26 @@ export default function Page() {
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="tracking-id">Tracking number</FieldLabel>
-                <Input id="tracking-id" autoFocus maxLength={128} required value={trackingId} onChange={(event) => setTrackingId(event.target.value)} placeholder="TRK-1001" />
-                <FieldDescription>Up to 128 characters. Tracking numbers must be unique.</FieldDescription>
+                <Input id="tracking-id" autoFocus maxLength={128} required value={trackingId} onChange={(event) => {
+                  const value = event.target.value
+                  const detected = detectCourier(value)
+                  setTrackingId(value)
+                  if (!carrier || carrier === autoDetectedCarrier) {
+                    setCarrier(detected)
+                    setAutoDetectedCarrier(detected)
+                  }
+                }} placeholder="EE123456789TH" />
               </Field>
               <Field>
                 <FieldLabel htmlFor="parcel-carrier">Carrier</FieldLabel>
-                <Input id="parcel-carrier" maxLength={100} value={carrier} onChange={(event) => setCarrier(event.target.value)} placeholder="UPS, FedEx, DHL…" />
-                <FieldDescription>Optional. Up to 100 characters.</FieldDescription>
+                <Input id="parcel-carrier" maxLength={100} value={carrier} onChange={(event) => {
+                  setCarrier(event.target.value)
+                  setAutoDetectedCarrier("")
+                }} placeholder="KEX, Flash Express, ..." />
               </Field>
               <Field>
                 <FieldLabel htmlFor="parcel-description">Description</FieldLabel>
                 <Textarea id="parcel-description" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What is inside?" />
-                <FieldDescription>Optional. Up to 500 characters.</FieldDescription>
               </Field>
             </FieldGroup>
             <FieldGroup className="sm:border-l sm:pl-5">
