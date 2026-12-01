@@ -1,9 +1,11 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   BugIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
   SearchIcon,
@@ -70,6 +72,14 @@ function addToStore(current: ChannelStore, incoming: Message[]): ChannelStore {
   return next
 }
 
+function formatPayload(payload: string) {
+  try {
+    return JSON.stringify(JSON.parse(payload), null, 2)
+  } catch {
+    return payload
+  }
+}
+
 export default function DebugPage() {
   const router = useRouter()
   const [username, setUsername] = useState("")
@@ -78,6 +88,7 @@ export default function DebugPage() {
   const [channel, setChannel] = useState<"all" | Channel>("all")
   const [query, setQuery] = useState("")
   const [topic, setTopic] = useState("")
+  const [expandedMessages, setExpandedMessages] = useState<Set<string>>(() => new Set())
   const [connected, setConnected] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
   const [checkingSession, setCheckingSession] = useState(true)
@@ -149,6 +160,16 @@ export default function DebugPage() {
   function clearMessages() {
     setStore(emptyStore())
     setChannel("all")
+    setExpandedMessages(new Set())
+  }
+
+  function toggleMessage(messageId: string) {
+    setExpandedMessages((current) => {
+      const next = new Set(current)
+      if (next.has(messageId)) next.delete(messageId)
+      else next.add(messageId)
+      return next
+    })
   }
 
   function exportMessages() {
@@ -226,15 +247,49 @@ export default function DebugPage() {
           </div>
           {visibleMessages.length > 0 ? (
             <Table>
-              <TableHeader><TableRow><TableHead className="w-36">Time</TableHead><TableHead>Topic</TableHead><TableHead>Payload</TableHead><TableHead className="w-16">QoS</TableHead><TableHead className="w-10" /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead className="w-36">Time</TableHead><TableHead>Topic</TableHead><TableHead>Payload</TableHead><TableHead className="w-16">QoS</TableHead><TableHead className="w-20" /></TableRow></TableHeader>
               <TableBody>{visibleMessages.map((message) => (
-                <TableRow key={message.id}>
-                  <TableCell className="font-mono text-xs text-muted-foreground">{new Date(message.time).toLocaleTimeString()}</TableCell>
-                  <TableCell><div className="flex items-center gap-2"><Badge variant="secondary" className="max-w-56 truncate font-mono">{message.topic}</Badge>{channelOf(message.topic) === "ack" && <Badge variant="outline">out</Badge>}</div></TableCell>
-                  <TableCell className="max-w-xl truncate font-mono text-xs">{message.payload}</TableCell>
-                  <TableCell><Badge variant="outline">{message.qos ?? 0}</Badge></TableCell>
-                  <TableCell><Button variant="ghost" size="icon-sm" aria-label="Copy payload" onClick={() => navigator.clipboard.writeText(message.payload)}><CopyIcon /></Button></TableCell>
-                </TableRow>
+                <Fragment key={message.id}>
+                  <TableRow key={message.id}>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{new Date(message.time).toLocaleTimeString()}</TableCell>
+                    <TableCell><div className="flex items-center gap-2"><Badge variant="secondary" className="max-w-56 truncate font-mono">{message.topic}</Badge>{channelOf(message.topic) === "ack" && <Badge variant="outline">out</Badge>}</div></TableCell>
+                    <TableCell className="max-w-xl truncate font-mono text-xs">{message.payload}</TableCell>
+                    <TableCell><Badge variant="outline">{message.qos ?? 0}</Badge></TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`${expandedMessages.has(message.id) ? "Collapse" : "Expand"} message details`}
+                          aria-expanded={expandedMessages.has(message.id)}
+                          aria-controls={`message-details-${message.id}`}
+                          onClick={() => toggleMessage(message.id)}
+                        >
+                          {expandedMessages.has(message.id) ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                        </Button>
+                        <Button variant="ghost" size="icon-sm" aria-label="Copy payload" onClick={() => navigator.clipboard.writeText(message.payload)}><CopyIcon /></Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                  {expandedMessages.has(message.id) && (
+                    <TableRow key={`${message.id}-details`}>
+                      <TableCell id={`message-details-${message.id}`} colSpan={5} className="bg-muted/30 p-4">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="min-w-0">
+                            <p className="mb-2 text-xs font-medium text-muted-foreground">Payload</p>
+                            <pre className="max-h-96 overflow-auto rounded-md border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">{formatPayload(message.payload)}</pre>
+                          </div>
+                          <dl className="grid content-start gap-2 text-xs sm:grid-cols-2">
+                            <div><dt className="text-muted-foreground">Topic</dt><dd className="mt-1 break-all font-mono">{message.topic}</dd></div>
+                            <div><dt className="text-muted-foreground">Received</dt><dd className="mt-1">{new Date(message.time).toLocaleString()}</dd></div>
+                            <div><dt className="text-muted-foreground">QoS</dt><dd className="mt-1">{message.qos ?? 0}</dd></div>
+                            <div><dt className="text-muted-foreground">Direction</dt><dd className="mt-1">{channelOf(message.topic) === "ack" ? "Backend → device" : "Device → backend"}</dd></div>
+                          </dl>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               ))}</TableBody>
             </Table>
           ) : (
