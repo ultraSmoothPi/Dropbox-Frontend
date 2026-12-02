@@ -52,6 +52,10 @@ function statusMeta(status: ParcelStatus): { label: string; variant: "warning" |
   return { label: "Waiting", variant: "warning" }
 }
 
+function isRetryable(status: ParcelStatus) {
+  return status === "waiting" || status === "fail"
+}
+
 function formatDate(value?: string) {
   if (!value) return "—"
   const date = new Date(value)
@@ -192,10 +196,10 @@ export default function Page() {
     event.preventDefault()
     if (!editing) return
     const payload: { trackingId?: string; description?: string; carrier?: string; boxIds?: string[] } = {}
-    if (editing.status === "waiting" && editTrackingId.trim() && editTrackingId.trim() !== editing.trackingId) payload.trackingId = editTrackingId.trim()
+    if (isRetryable(editing.status) && editTrackingId.trim() && editTrackingId.trim() !== editing.trackingId) payload.trackingId = editTrackingId.trim()
     if (editDescription.trim() !== (editing.description ?? "")) payload.description = editDescription.trim()
     if (editCarrier.trim() !== (editing.carrier ?? "")) payload.carrier = editCarrier.trim()
-    if (editing.status === "waiting" && !sameBoxSet(editBoxIds, editing.boxIds ?? [])) payload.boxIds = editBoxIds
+    if (isRetryable(editing.status) && !sameBoxSet(editBoxIds, editing.boxIds ?? [])) payload.boxIds = editBoxIds
     if (Object.keys(payload).length === 0) return
     setSaving(true)
     setError("")
@@ -209,21 +213,21 @@ export default function Page() {
     }
   }
 
-  const editWaiting = editing?.status === "waiting"
+  const editRetryable = editing ? isRetryable(editing.status) : false
   const editDirty = editing ? (
-    (editWaiting && editTrackingId.trim() !== editing.trackingId) ||
+    (editRetryable && editTrackingId.trim() !== editing.trackingId) ||
     editDescription.trim() !== (editing.description ?? "") ||
     editCarrier.trim() !== (editing.carrier ?? "") ||
-    (editWaiting && !sameBoxSet(editBoxIds, editing.boxIds ?? []))
+    (editRetryable && !sameBoxSet(editBoxIds, editing.boxIds ?? []))
   ) : false
-  const editBoxesValid = !editWaiting || editBoxIds.length > 0 || (editing?.boxIds ?? []).length === 0
+  const editBoxesValid = !editRetryable || editBoxIds.length > 0 || (editing?.boxIds ?? []).length === 0
 
   return (
     <AppShell title="Parcels">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Parcels</h1>
-          <p className="text-sm text-muted-foreground">Track incoming deliveries and choose which box may receive each one.</p>
+          <p className="text-sm text-muted-foreground">Track incoming deliveries and choose which box may receive each one. Failed deliveries can be retried.</p>
         </div>
         <Button onClick={openAdd}>
           <PackagePlusIcon data-icon="inline-start" /> Report parcel
@@ -263,7 +267,7 @@ export default function Page() {
               <TableBody>
                 {parcels.map((parcel) => {
                   const meta = statusMeta(parcel.status)
-                  const waiting = parcel.status === "waiting"
+                  const retryable = isRetryable(parcel.status)
                   const deleting = deletingId === parcel.id
                   return (
                     <TableRow key={parcel.id}>
@@ -278,7 +282,7 @@ export default function Page() {
                           <Button variant="ghost" size="icon-sm" onClick={() => openEdit(parcel)} aria-label="Edit parcel details" title="Edit parcel details">
                             <PencilIcon />
                           </Button>
-                          {waiting && (
+                          {retryable && (
                             <Button variant="ghost" size="icon-sm" disabled={deleting} onClick={() => openDelete(parcel)} aria-label="Delete tracking number" title="Delete tracking number">
                               {deleting ? <LoaderCircleIcon className="animate-spin" /> : <Trash2Icon />}
                             </Button>
@@ -347,14 +351,14 @@ export default function Page() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Edit parcel</DialogTitle>
-            <DialogDescription>Description and carrier can be edited any time. The tracking number and boxes can only change while waiting.</DialogDescription>
+            <DialogDescription>Failed parcels can be retried. Tracking details and assigned boxes can be changed while waiting or failed; completed parcels are final.</DialogDescription>
           </DialogHeader>
           <form id="parcel-edit-form" onSubmit={(event) => void saveEdit(event)} className="grid gap-5 sm:grid-cols-2">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="edit-tracking-id">Tracking number</FieldLabel>
-                <Input id="edit-tracking-id" autoFocus maxLength={128} required disabled={!editWaiting} value={editTrackingId} onChange={(event) => setEditTrackingId(event.target.value)} />
-                {!editWaiting && <FieldDescription>Final parcels keep their tracking number.</FieldDescription>}
+                <Input id="edit-tracking-id" autoFocus maxLength={128} required disabled={!editRetryable} value={editTrackingId} onChange={(event) => setEditTrackingId(event.target.value)} />
+                {!editRetryable && <FieldDescription>Completed parcels keep their tracking number.</FieldDescription>}
               </Field>
               <Field>
                 <FieldLabel htmlFor="edit-parcel-carrier">Carrier</FieldLabel>
@@ -368,8 +372,8 @@ export default function Page() {
             <FieldGroup className="sm:border-l sm:pl-5">
               <Field>
                 <FieldLabel>Deliver to boxes</FieldLabel>
-                <BoxPicker boxes={boxes} value={editBoxIds} onChange={setEditBoxIds} disabled={!editWaiting} />
-                <FieldDescription>{editWaiting ? "Only these boxes can receive the parcel." : "Boxes are locked once a parcel is complete or failed."}</FieldDescription>
+                <BoxPicker boxes={boxes} value={editBoxIds} onChange={setEditBoxIds} disabled={!editRetryable} />
+                <FieldDescription>{editRetryable ? "Only these boxes can receive the parcel." : "Boxes are locked after a parcel is completed."}</FieldDescription>
               </Field>
             </FieldGroup>
           </form>
